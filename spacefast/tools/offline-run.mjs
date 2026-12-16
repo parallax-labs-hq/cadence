@@ -7,7 +7,9 @@
 //
 // snapshot.json: { "actor": {uid, email, name}, "adminEmail": "...", "docs": [{path, data}] }
 // script.mjs:    export default async function (lib, actor) { ... }  where lib.kanban is
-//                src/lib/kanbanService.ts loaded with the Spacefast stand-ins.
+//                src/lib/kanbanService.ts loaded with the Spacefast stand-ins,
+//                lib.load(path) loads any other app module, and
+//                lib.setActor({uid, email, name}) switches the signed-in user.
 // out.json:      { "changed": [{path, data|null}] }
 import fs from 'node:fs';
 import path from 'node:path';
@@ -41,8 +43,15 @@ try {
   for (const d of snap.docs) storage.docs.set(d.path, d.data);
   const before = new Map([...storage.docs].map(([p, d]) => [p, JSON.stringify(d)]));
   const store = new Store(new Rules(rulesSrc), storage);
-  const actor = snap.actor;
-  const auth = { uid: actor.uid, token: { sub: actor.uid, email: actor.email, email_verified: true, name: actor.name } };
+  let actor = snap.actor;
+  let auth = null;
+  let setCurrentUser = () => {};
+  const setActor = (next) => {
+    actor = next;
+    auth = { uid: actor.uid, token: { sub: actor.uid, email: actor.email, email_verified: true, name: actor.name } };
+    setCurrentUser();
+  };
+  setActor(actor);
 
   // Route the stand-ins' fetch calls to the local store.
   globalThis.fetch = async (url, init = {}) => {
@@ -68,10 +77,14 @@ try {
 
   const auth$ = await vite.ssrLoadModule('/src/backend/spacefast/auth.ts');
   const a = auth$.getAuth();
-  a.currentUser = { uid: actor.uid, email: actor.email, emailVerified: true, displayName: actor.name, photoURL: '', isAnonymous: false, tenantId: null, providerData: [] };
+  setCurrentUser = () => {
+    a.currentUser = { uid: actor.uid, email: actor.email, emailVerified: true, displayName: actor.name, photoURL: '', isAnonymous: false, tenantId: null, providerData: [] };
+  };
+  setCurrentUser();
   const kanban = await vite.ssrLoadModule('/src/lib/kanbanService.ts');
+  const load = (p) => vite.ssrLoadModule(p);
   const script = (await import(pathToFileURL(path.resolve(scriptPath)).href)).default;
-  await script({ kanban, vite }, actor);
+  await script({ kanban, load, setActor }, actor);
 
   const changed = [];
   for (const [p, d] of storage.docs) if (before.get(p) !== JSON.stringify(d)) changed.push({ path: p, data: d });
