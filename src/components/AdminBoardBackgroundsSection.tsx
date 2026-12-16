@@ -273,7 +273,10 @@ export function AdminBoardBackgroundsSection({
     const additions: StagedBuildFile[] = [];
 
     Array.from(fileList).forEach((file) => {
-      const safeName = sanitizeBuildAssetFileName(file.name);
+      const cleanName = sanitizeBuildAssetFileName(file.name);
+      // Photos are saved as WebP (see handleDownloadRenamedBuildFile); SVG stays as is.
+      const safeName =
+        cleanName && !/\.svg$/i.test(cleanName) ? cleanName.replace(/\.[a-z0-9]+$/i, '.webp') : cleanName;
       if (!safeName) {
         rejected.push(file.name);
         return;
@@ -303,13 +306,41 @@ export function AdminBoardBackgroundsSection({
     }
   };
 
-  const handleDownloadRenamedBuildFile = (item: StagedBuildFile) => {
+  const downloadBlobUrl = (href: string, name: string) => {
     const a = document.createElement('a');
-    a.href = item.previewObjectUrl;
-    a.download = item.safeFileName;
+    a.href = href;
+    a.download = name;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
+  };
+
+  // Saves the staged file under its build name. Photos are scaled to at most
+  // 1920 px wide and re-encoded as WebP so backgrounds stay small (~300 KB).
+  const handleDownloadRenamedBuildFile = async (item: StagedBuildFile) => {
+    if (/\.svg$/i.test(item.safeFileName)) {
+      downloadBlobUrl(item.previewObjectUrl, item.safeFileName);
+      return;
+    }
+    try {
+      const bitmap = await createImageBitmap(item.file);
+      const scale = Math.min(1, 1920 / bitmap.width);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(bitmap.width * scale);
+      canvas.height = Math.round(bitmap.height * scale);
+      canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      bitmap.close();
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.82));
+      if (!blob) throw new Error('This browser could not convert the image to WebP.');
+      const url = URL.createObjectURL(blob);
+      downloadBlobUrl(url, item.safeFileName);
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Unable to convert the image.',
+      });
+    }
   };
 
   const handlePreRegisterStagedFile = async (item: StagedBuildFile) => {
@@ -327,7 +358,7 @@ export function AdminBoardBackgroundsSection({
       });
       setFeedback({
         kind: 'success',
-        text: `Registered "${item.canonicalPath}". Place "${item.safeFileName}" in src/assets/backgrounds/ and rebuild to serve it in production.`,
+        text: `Registered "${item.canonicalPath}". Push "${item.safeFileName}" to src/assets/backgrounds/ on main and rebuild to serve it.`,
       });
     } catch (err) {
       setFeedback({
@@ -701,11 +732,18 @@ export function AdminBoardBackgroundsSection({
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 bg-slate-50/50 dark:bg-slate-950/30">
               <div className="space-y-1">
                 <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                  Prepare New Local Files for the Build
+                  Add a New Background
                 </div>
-                <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Vite bundles static files from <code className="font-mono text-slate-800 dark:text-slate-200">src/assets/backgrounds/</code> when running <code className="font-mono text-slate-800 dark:text-slate-200">npm run build</code>. Select local images below to normalize filenames, preview, download for your repo folder, and pre-register their paths.
-                </p>
+                <ol className="list-decimal pl-4 space-y-1 text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                  <li>Select an image below. Cadence gives it a clean file name and, for photos, shrinks it to a 1920-pixel-wide WebP.</li>
+                  <li>Click <strong>Save as</strong> to download it, put the file in <code className="font-mono text-slate-800 dark:text-slate-200">src/assets/backgrounds/</code> in your Cadence repo, then commit and push to <code className="font-mono text-slate-800 dark:text-slate-200">main</code>.</li>
+                  <li>Click <strong>Pre-Register Path</strong> so the image shows up in the background picker.</li>
+                  <li>
+                    {import.meta.env.VITE_BACKEND === 'spacefast'
+                      ? 'Run a new Spacefast build. It downloads main from GitHub, so the image is served once the build goes live.'
+                      : 'Redeploy the app (npm run deploy:prod) so the image is served in production.'}
+                  </li>
+                </ol>
               </div>
 
               <input
@@ -779,7 +817,7 @@ export function AdminBoardBackgroundsSection({
                         <div className="flex flex-wrap items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => handleDownloadRenamedBuildFile(item)}
+                            onClick={() => void handleDownloadRenamedBuildFile(item)}
                             className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap"
                           >
                             <Download className="w-3 h-3" />
