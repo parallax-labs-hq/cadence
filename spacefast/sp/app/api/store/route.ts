@@ -15,6 +15,9 @@ type Env = Record<string, unknown> & {
 
 let cached: { key: string; rules: Rules } | null = null;
 
+/** How long a change check may wait for news before answering "nothing new". */
+const LONG_POLL_MS = 20000;
+
 function rulesFor(env: Env): Rules {
   const admin = String(env.CADENCE_ADMIN_EMAIL || "").trim().toLowerCase() || "admin@invalid.invalid";
   const domain = String(env.CADENCE_SCHOOL_DOMAIN || "").trim().toLowerCase().replace(/^@/, "") || "no-school-domain.invalid";
@@ -148,7 +151,25 @@ export async function POST(request: Request, { env }: { env: Env }): Promise<Res
       await store.write(auth, body.writes);
       return reply(200, { ok: true });
     }
-    if (op === "changes") return reply(200, await store.changes(body.since));
+    if (op === "changes") {
+      // Long poll: with wait set and nothing new yet, keep checking for a
+      // short while and answer as soon as anything changes, so other
+      // people's edits show up within about half a second.
+      if (body.wait === true && typeof body.since === "number" && body.since >= 0 && !opened.full && (opened.changed as string[]).length === 0) {
+        const started = Date.now();
+        const since = body.since;
+        while (Date.now() - started < LONG_POLL_MS) {
+          await new Promise((resolve) => setTimeout(resolve, 250));
+          const res = (await env.SPACE.action("storeChanges", { key, since })).data;
+          if (res.full || (res.paths as string[]).length > 0) {
+            const next = { seq: res.seq as number, paths: res.full ? null : (res.paths as string[]) };
+            storage.changes = async () => next;
+            break;
+          }
+        }
+      }
+      return reply(200, await store.changes(body.since));
+    }
     return reply(400, { error: "Unknown request.", code: "invalid-argument" });
   } catch (err) {
     if (err instanceof StoreError) return reply(err.status, { error: err.message, code: err.code });

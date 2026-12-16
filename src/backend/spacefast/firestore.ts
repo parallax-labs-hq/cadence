@@ -618,6 +618,8 @@ let polling = false;
 
 const POLL_VISIBLE_MS = 2000;
 const POLL_HIDDEN_MS = 15000;
+// Pause between long polls while the page is visible.
+const POLL_AFTER_WAIT_MS = 100;
 
 // The change feed lists SHA-256 hashes of each changed document's path and of
 // its collection's path, so it never shows ids or emails.
@@ -634,21 +636,27 @@ function pathHash(path: string): Promise<string> {
   return h;
 }
 
+function isHidden(): boolean {
+  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
 function schedule(delay?: number): void {
   if (timer) clearTimeout(timer);
   if (listeners.size === 0) {
     timer = null;
     return;
   }
-  const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
-  timer = setTimeout(poll, delay ?? (hidden ? POLL_HIDDEN_MS : POLL_VISIBLE_MS));
+  timer = setTimeout(poll, delay ?? (isHidden() ? POLL_HIDDEN_MS : POLL_VISIBLE_MS));
 }
 
 async function poll(): Promise<void> {
   if (polling) return;
   polling = true;
   try {
-    const res = await call<{ seq: number; changed: string[] | null }>('store', 'changes', { since: lastSeq });
+    // While the page is visible the server holds the check open until
+    // something changes (long poll), so the next check can start right away.
+    const wait = lastSeq !== null && !isHidden();
+    const res = await call<{ seq: number; changed: string[] | null }>('store', 'changes', { since: lastSeq, wait });
     const first = lastSeq === null;
     lastSeq = res.seq;
     if (!first) {
@@ -658,12 +666,14 @@ async function poll(): Promise<void> {
       const due = all.filter((_l, i) => changed === null || changed.has(hashes[i]));
       await Promise.all(due.map((l) => l.deliver()));
     }
+    polling = false;
+    schedule(isHidden() ? undefined : POLL_AFTER_WAIT_MS);
+    return;
   } catch (err) {
     console.warn('Cadence: change check failed, retrying', err);
-  } finally {
-    polling = false;
-    schedule();
   }
+  polling = false;
+  schedule();
 }
 
 onLocalWrite(() => schedule(50));
