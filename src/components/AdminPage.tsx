@@ -34,6 +34,7 @@ import {
 } from '../lib/kanbanService';
 import {
   BOOTSTRAP_ADMIN_EMAILS,
+  ALLOWED_SELF_JOIN_DOMAIN,
   DISPLAY_SCHOOL_DOMAIN,
   LIMITS,
   type AccessCode,
@@ -560,7 +561,7 @@ export function AdminPage({
                     Allowed Emails Whitelist
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Only admins and active whitelisted emails can provision workspaces or write to Firestore.
+                    Only admins and active whitelisted emails can provision workspaces or save changes.
                   </p>
                 </div>
               </div>
@@ -962,7 +963,9 @@ export function AdminPage({
                     Join Access Codes
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Random 8-character codes auto-whitelist verified @{DISPLAY_SCHOOL_DOMAIN} users. External emails must be whitelisted directly.
+                    {ALLOWED_SELF_JOIN_DOMAIN
+                      ? `Random 8-character codes auto-whitelist verified @${ALLOWED_SELF_JOIN_DOMAIN} users. Other emails must be whitelisted directly.`
+                      : 'No join domain is set for this workspace, so codes cannot add anyone yet. Add people with the whitelist instead.'}
                   </p>
                 </div>
               </div>
@@ -986,7 +989,7 @@ export function AdminPage({
                     <label htmlFor="code-label-input" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                       Cohort / Group Label (Applied on Join)
                     </label>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <input
                         id="code-label-input"
                         type="text"
@@ -994,7 +997,7 @@ export function AdminPage({
                         value={codeLabelInput}
                         onChange={(e) => setCodeLabelInput(e.target.value)}
                         placeholder="e.g. Period 3 · Spring 2026"
-                        className="flex-1 px-3 py-2 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                        className="flex-1 min-w-[10rem] px-3 py-2 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                       />
                       <button
                         type="submit"
@@ -1014,7 +1017,7 @@ export function AdminPage({
                       onChange={(e) => setCodeAllowBoardCreate(e.target.checked)}
                       className="rounded border-slate-300 text-blue-600 focus:ring-blue-600"
                     />
-                    <span>Allow @{DISPLAY_SCHOOL_DOMAIN} users joining with this code to create boards</span>
+                    <span>Allow people joining with this code to create boards</span>
                   </label>
                 </form>
 
@@ -1236,7 +1239,7 @@ export function AdminPage({
               <div className="p-5 space-y-4">
                 {!isBootstrapAdmin ? (
                   <p className="text-xs text-slate-600 dark:text-slate-400">
-                    You have active global admin privileges. Only the primary bootstrap admins ({BOOTSTRAP_ADMIN_EMAILS.join(' / ')}) can list, promote, or revoke global admins.
+                    You have active global admin privileges. Only the primary bootstrap admins{BOOTSTRAP_ADMIN_EMAILS.length > 0 ? ` (${BOOTSTRAP_ADMIN_EMAILS.join(' / ')})` : ''} can list, promote, or revoke global admins.
                   </p>
                 ) : (
                   <>
