@@ -57,18 +57,35 @@ boards, change detection in under one second, cookies, outbound calls to Google.
 - **Live updates:** each `onSnapshot` listener is served by a shared poll
   (about every 2 seconds, faster while the tab is active) that asks for changes
   since the last sequence number and re-runs only the affected listeners.
-- **Access rules:** the checks in `firestore.rules` are ported to server code
-  that runs before every read and write, with the same helpers (admin,
-  whitelist, board roles, custom roles). The rules tests in
-  `firestore.rules.test.ts` are the checklist: each case gets a server test.
+- **Access rules:** the server runs `firestore.rules` itself. A small rules
+  interpreter (`spacefast/engine/rules.ts`) evaluates the file before every
+  read and write, in the Worker route `/api/store`
+  (`spacefast/sp/app/api/store/route.ts`). There is no second copy of the
+  rules to keep in sync: a rules change reaches both builds. List queries
+  follow Firestore: every returned document must pass the list rule, and an
+  empty result is checked against a stand-in built from the `==` filters.
+  `npm run test:rules:spacefast` runs `firestore.rules.test.ts` against the
+  interpreter, with no emulator (a stand-in for `@firebase/rules-unit-testing`
+  lives in `spacefast/test/`). The emulator run (`npm run test:rules`) is still
+  the reference for the Firebase build.
+- **Database access:** the Worker reaches the tables only through the actions
+  in `spacefast/sp/actions.ts`, which require the `CADENCE_INTERNAL_KEY` secret
+  that only the Worker knows. The tables are closed to everything else.
+- **Change feed:** lists SHA-256 hashes of changed document and collection
+  paths, so it never shows ids or emails.
 - **Sign-in:** the same pattern as Equity Picks. The page shows Google's
   "Sign in with Google" button, a server route checks the ID token with
   Google (`oauth2.googleapis.com/tokeninfo`), requires a verified email, then
   creates a session and sets an HttpOnly cookie. The auth shim reports the user
   with the same fields the app reads from a Firebase `User`.
 - **Settings:** Space variables, never committed: `CADENCE_GOOGLE_CLIENT_ID`,
-  `CADENCE_ADMIN_EMAIL`, and `CADENCE_MEMBERS` (comma-separated emails). Until
-  the rules port lands, only those emails can sign in or touch data.
+  `CADENCE_ADMIN_EMAIL`, `CADENCE_INTERNAL_KEY` (secret, random, 32+
+  characters), optional `CADENCE_MEMBERS` (comma-separated emails) and
+  optional `CADENCE_SCHOOL_DOMAIN` (fills the rules' domain placeholder; unset
+  means no self-join domain).
+- **Who can sign in:** the admin email, `CADENCE_MEMBERS`, and anyone with an
+  active entry on the app's whitelist screen. The admin adds people there;
+  codes and board invites then work as in the Firebase build.
 
 ## Building and deploying
 
@@ -76,20 +93,24 @@ boards, change detection in under one second, cookies, outbound calls to Google.
   `spacefast/public/` (ignored by git). `npm run lint:spacefast` type-checks the
   whole app against the stand-ins.
 - `spacefast/` is the Spacefast project: `sp/schema.ts` (docs, counters,
-  sessions), `sp/app/api/{auth,docs,selftest}/route.ts`, `sp/lib/session.ts`.
-  Run `sf check` there before publishing.
-- Deploy: send `spacefast/` (without `public/`) as a source archive build with
+  sessions), `sp/actions.ts`, `sp/app/api/{auth,store,selftest}/route.ts`,
+  `sp/lib/`, and `engine/` (rules interpreter and store, bundled into the
+  Worker; `engine/rules-source.ts` is generated from `firestore.rules` by
+  `scripts/build-spacefast-rules.mjs`). Run `sf check` there before publishing.
+- Deploy: push first, then send `spacefast/` (without `public/`) as a source archive build with
   build command `sh build-client.sh`. The Spacefast build runner downloads this
   repo at `CADENCE_REF` (default this branch), runs `npm ci` and
   `npm run build:spacefast`, and copies the result into `public/`.
 - `/api/selftest` (daily cron) reports whether Google is reachable, whether the
-  settings are present, and the document count.
+  settings are present, and the document count. `/api/store` (GET, daily cron)
+  reports whether the internal key is set, the rules parse, and the database
+  answers. Neither shows any data.
 
-## Moving boards
+## Two copies
 
-Cadence already exports and imports boards as JSON (`boardExport.ts`,
-`boardImport.ts`). Move only the owner's own boards this way. Student data on
-the school copy stays where it is.
+The school copy stays on Firebase. The Spacefast copy is a separate workspace
+for members the owner adds. No boards were moved between them (owner's call,
+2026-12-16); Cadence's board export/import JSON can move one later if needed.
 
 ## Steps
 
@@ -98,7 +119,7 @@ the school copy stays where it is.
 2. Shims: `src/backend/spacefast/{app,auth,firestore}.ts` and the
    `VITE_BACKEND` alias. `npm run lint` and `npm run build` pass for both
    builds.
-3. Rules port, checked against the existing rules test cases.
+3. Rules port, checked against the existing rules test cases (done: all pass).
 4. Owner adds `cadence.parallax-labs.org` as an authorized origin on the Google
    sign-in client; attach the domain; import boards.
 5. Claude reads and writes boards through the Spacefast database tools for the
@@ -107,7 +128,8 @@ the school copy stays where it is.
 ## Risks
 
 - **Rules port:** the biggest piece and where a mistake would leak data. It
-  ships behind the private test Space until every rules test case passes.
+  runs the real rules file and passes every existing rules test case; the
+  Space also stays private.
 - **Polling vs. live push:** fine for a team, checked at about 0.4 s per poll.
   Revisit if a class of 30 uses one board.
 - **SDK drift:** if new code uses a Firebase call the shim lacks, the Spacefast
