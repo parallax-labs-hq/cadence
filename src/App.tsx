@@ -12,6 +12,7 @@ import {
   Copy,
   Image as ImageIcon,
   Menu,
+  MoreHorizontal,
   History,
   Target,
   MessageSquare,
@@ -313,6 +314,7 @@ function WorkspaceApp() {
 
   // Modals & UI drawers
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [headerMoreOpen, setHeaderMoreOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() =>
     loadStoredSidebarCollapsed()
   );
@@ -1518,7 +1520,7 @@ function WorkspaceApp() {
 
       <div className="cadence-workspace-column flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Top Workspace Header */}
-        <header className="cadence-app-header h-14 px-4 sm:px-6 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-3 shrink-0">
+        <header className="cadence-app-header relative h-14 px-4 sm:px-6 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
@@ -1632,6 +1634,26 @@ function WorkspaceApp() {
             {workspacePage !== 'admin' && activeBoard && (
               <button
                 type="button"
+                onClick={() => setHeaderMoreOpen((o) => !o)}
+                aria-label="More board actions"
+                aria-expanded={headerMoreOpen}
+                title="More board actions"
+                className="sm:hidden p-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors shrink-0"
+              >
+                <MoreHorizontal className="w-4 h-4" />
+              </button>
+            )}
+
+            {/* Board actions: inline from sm up; on phones a small menu under the header (More button). */}
+            <div
+              onClick={() => setHeaderMoreOpen(false)}
+              className={`${
+                headerMoreOpen ? 'flex' : 'hidden'
+              } absolute right-3 top-14 z-40 flex-row flex-wrap gap-1.5 p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg sm:static sm:z-auto sm:flex sm:flex-nowrap sm:items-center sm:gap-2 sm:p-0 sm:border-0 sm:bg-transparent sm:dark:bg-transparent sm:shadow-none sm:rounded-none`}
+            >
+            {workspacePage !== 'admin' && activeBoard && (
+              <button
+                type="button"
                 onClick={() => setActivityOpen(true)}
                 aria-label="Board activity"
                 title="Board activity: who changed what"
@@ -1710,14 +1732,17 @@ function WorkspaceApp() {
               </button>
             )}
 
+            </div>
+
             {workspacePage !== 'admin' && activeBoard && effectivePermissions.canCreateTasks && columns.length > 0 && (
               <button
                 type="button"
                 onClick={() => setCreateTaskOpen(true)}
+                aria-label="New task"
                 className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
               >
                 <Plus className="w-3.5 h-3.5 shrink-0" />
-                <span>New task</span>
+                <span className="hidden sm:inline">New task</span>
               </button>
             )}
           </div>
