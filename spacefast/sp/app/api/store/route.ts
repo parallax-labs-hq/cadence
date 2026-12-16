@@ -8,6 +8,7 @@
 
 import { Rules, Store, StoreError, type Auth, type DocData, type Storage } from "../../../../engine/store";
 import { RULES_TEMPLATE } from "../../../../engine/rules-source";
+import { claudeEvents, sendClaudePing, type PingKind } from "../../../../engine/claude-ping";
 
 type Env = Record<string, unknown> & {
   SPACE: { action: (name: string, input: unknown) => Promise<{ data: any }> };
@@ -148,7 +149,18 @@ export async function POST(request: Request, { env }: { env: Env }): Promise<Res
       return reply(200, { docs: await store.list(auth, body.collection, body.where, body.orderBy, body.limit) });
     }
     if (op === "write") {
+      // Note anything aimed at the Claude member, to wake Claude right away.
+      const ping: { kinds: PingKind[]; seq: number } = { kinds: [], seq: 0 };
+      const commitOnce = storage.commit;
+      storage.commit = async (writes) => {
+        const kinds = claudeEvents(member.uid, writes, (p) => cache.get(p));
+        const seq = await commitOnce(writes);
+        ping.kinds = kinds;
+        ping.seq = seq;
+        return seq;
+      };
       await store.write(auth, body.writes);
+      if (ping.kinds.length > 0) await sendClaudePing(env, ping.kinds, ping.seq);
       return reply(200, { ok: true });
     }
     if (op === "changes") {
@@ -181,7 +193,12 @@ export async function POST(request: Request, { env }: { env: Env }): Promise<Res
 /** Health check (daily cron): settings present, rules parse, database reachable. Shows no data. */
 export async function GET(_request: Request, { env }: { env: Env }): Promise<Response> {
   const key = String(env.CADENCE_INTERNAL_KEY || "");
-  const out: Record<string, unknown> = { keySet: key.length >= 16, keyLength: key.length, adminSet: !!env.CADENCE_ADMIN_EMAIL };
+  const out: Record<string, unknown> = {
+    keySet: key.length >= 16,
+    keyLength: key.length,
+    adminSet: !!env.CADENCE_ADMIN_EMAIL,
+    pingSet: !!env.CADENCE_PING_GITHUB_TOKEN && !!env.CADENCE_PING_TARGET,
+  };
   try {
     rulesFor(env);
     out.rules = "ok";
