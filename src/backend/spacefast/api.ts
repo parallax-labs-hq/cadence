@@ -39,7 +39,7 @@ export function notifyLocalWrite(): void {
 // short wait instead of reaching the app as an error.
 const MAX_IN_FLIGHT = 6;
 const MAX_TRIES = 6;
-const READ_OPS = new Set(['get', 'list', 'changes', 'session']);
+const READ_OPS = new Set(['get', 'list', 'batch', 'changes', 'session']);
 let inFlight = 0;
 const waiting: Array<() => void> = [];
 

@@ -4,6 +4,7 @@
 // Services). The server checks the ID token with Google and starts a session
 // cookie; this file only mirrors the Firebase Auth calls the app makes.
 import { call } from './api';
+import { clearSnapshotCache } from './firestore';
 import type { FirebaseApp } from './app';
 
 export interface UserInfo {
@@ -222,5 +223,6 @@ export async function signInWithPopup(_auth: Auth, _provider: GoogleAuthProvider
 
 export async function signOut(_auth: Auth): Promise<void> {
   await call('auth', 'signout', {});
+  clearSnapshotCache();
   setUser(null);
 }

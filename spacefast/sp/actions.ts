@@ -21,7 +21,7 @@ function requireKey(key: string): void {
  */
 export const storeOpen = query(
   { access: "anyone" },
-  async ({ db }, input: { key: string; token: string; paths: string[]; list: string; since: number }) => {
+  async ({ db }, input: { key: string; token: string; paths: string[]; list: string; lists?: string[]; since: number }) => {
     requireKey(input.key);
     const empty: { path: string; data: string }[] = [];
     if (!input.token) return { member: null, docs: empty };
@@ -33,26 +33,35 @@ export const storeOpen = query(
     const uid = row.uid;
     const docs: { path: string; data: string }[] = [];
     let allowed = isMemberEmail(email);
-    const wanted = input.paths.slice(0, 40).map((p) => p.split("{uid}").join(uid).split("{email}").join(email));
+    const wanted = input.paths.slice(0, 80).map((p) => p.split("{uid}").join(uid).split("{email}").join(email));
     const listPath = "whitelist/" + email;
     if (wanted.indexOf(listPath) < 0) wanted.push(listPath);
-    for (const path of wanted) {
-      const found = await db.system.docs.list({ where: { path: path }, limit: 1 });
-      const doc = found[0];
+    // Reads run side by side: one board open asks for dozens of documents.
+    const found = await Promise.all(wanted.map((path) => db.system.docs.list({ where: { path: path }, limit: 1 })));
+    wanted.forEach((path, i) => {
+      const doc = found[i][0];
       const data = doc && !doc.deleted ? doc.data : "";
       docs.push({ path: path, data: data });
       if (path === listPath && data !== "") {
         const parsed = JSON.parse(data) as { active?: boolean };
         if (parsed.active === true) allowed = true;
       }
-    }
+    });
     if (!allowed) return { member: null, docs: empty };
-    // A list request gets its collection in the same round trip.
+    // A list request gets its collection(s) in the same round trip. "list"
+    // is one collection; "lists" (batched reads) may name several.
+    const parents = (input.lists || []).slice(0, 30).filter((p) => typeof p === "string" && p !== "");
+    if (input.list !== "" && parents.indexOf(input.list) < 0) parents.unshift(input.list);
+    const listedRows = await Promise.all(
+      parents.map((parent) => db.system.docs.list({ where: { parent: parent, deleted: false }, limit: 5000 })),
+    );
     const listed: { path: string; data: string }[] = [];
-    if (input.list !== "") {
-      const rows2 = await db.system.docs.list({ where: { parent: input.list, deleted: false }, limit: 5000 });
-      for (const r of rows2) listed.push({ path: r.path, data: r.data });
-    }
+    const lists: Record<string, { path: string; data: string }[]> = {};
+    parents.forEach((parent, i) => {
+      const rowsN = listedRows[i].map((r) => ({ path: r.path, data: r.data }));
+      lists[parent] = rowsN;
+      if (parent === input.list) for (const r of rowsN) listed.push(r);
+    });
     // A change check gets its answer in the same round trip too.
     let seq = -1;
     let changed: string[] = [];
@@ -71,7 +80,7 @@ export const storeOpen = query(
         }
       }
     }
-    return { member: { uid: uid, email: email, name: row.name }, docs: docs, listed: listed, seq: seq, changed: changed, full: full };
+    return { member: { uid: uid, email: email, name: row.name }, docs: docs, listed: listed, lists: lists, seq: seq, changed: changed, full: full };
   },
 );
 

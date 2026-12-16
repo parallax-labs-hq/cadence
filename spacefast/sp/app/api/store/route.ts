@@ -49,6 +49,11 @@ function cookieToken(request: Request): string {
   return "";
 }
 
+/** Reads one batch may hold (one board open starts about twenty listeners). */
+const MAX_BATCH = 30;
+
+type BatchItem = { get?: unknown; list?: { collection?: unknown; where?: unknown; orderBy?: unknown; limit?: unknown } };
+
 /** Documents the rules usually read for this request, fetched up front. */
 function prefetchPaths(op: string, body: Record<string, unknown>): string[] {
   const out = new Set<string>(["admins/{uid}", "users/{uid}"]);
@@ -64,7 +69,14 @@ function prefetchPaths(op: string, body: Record<string, unknown>): string[] {
     out.add(body.path);
     addBoard(body.path);
   } else if (op === "list") addBoard(body.collection);
-  else if (op === "write" && Array.isArray(body.writes)) {
+  else if (op === "batch" && Array.isArray(body.items)) {
+    for (const it of body.items.slice(0, MAX_BATCH) as BatchItem[]) {
+      if (it && typeof it.get === "string") {
+        out.add(it.get);
+        addBoard(it.get);
+      } else if (it && it.list && typeof it.list.collection === "string") addBoard(it.list.collection);
+    }
+  } else if (op === "write" && Array.isArray(body.writes)) {
     for (const w of body.writes.slice(0, 20) as { path?: unknown }[]) {
       if (w && typeof w.path === "string") {
         out.add(w.path);
@@ -121,9 +133,14 @@ export async function POST(request: Request, { env }: { env: Env }): Promise<Res
 
   try {
     const listParent = op === "list" && typeof body.collection === "string" ? body.collection : "";
+    const items = op === "batch" && Array.isArray(body.items) ? (body.items as BatchItem[]) : [];
+    if (op === "batch" && (items.length === 0 || items.length > MAX_BATCH)) return reply(400, { error: "Bad batch.", code: "invalid-argument" });
+    const listParents = items
+      .map((it) => (it && it.list && typeof it.list.collection === "string" ? it.list.collection : ""))
+      .filter((p) => p !== "");
     const since = op === "changes" ? (typeof body.since === "number" ? body.since : -1) : -2;
     const opened = (
-      await env.SPACE.action("storeOpen", { key, token: cookieToken(request), paths: prefetchPaths(op, body), list: listParent, since })
+      await env.SPACE.action("storeOpen", { key, token: cookieToken(request), paths: prefetchPaths(op, body), list: listParent, lists: listParents, since })
     ).data;
     const member = opened && opened.member;
     if (!member) return reply(401, { error: "Please sign in again.", code: "unauthenticated" });
@@ -139,6 +156,14 @@ export async function POST(request: Request, { env }: { env: Env }): Promise<Res
       const listOnce = storage.list;
       storage.list = async (parent) => (parent === listParent ? listed : listOnce(parent));
     }
+    if (listParents.length > 0 && opened.lists) {
+      const fetched = new Map<string, { path: string; data: DocData }[]>();
+      for (const [parent, rows] of Object.entries(opened.lists as Record<string, { path: string; data: string }[]>)) {
+        fetched.set(parent, rows.map((d) => ({ path: d.path, data: JSON.parse(d.data) as DocData })));
+      }
+      const listOnce = storage.list;
+      storage.list = async (parent) => fetched.get(parent) ?? listOnce(parent);
+    }
     if (op === "changes") {
       const pre = { seq: opened.seq as number, paths: opened.full ? null : (opened.changed as string[]) };
       storage.changes = async () => pre;
@@ -147,6 +172,25 @@ export async function POST(request: Request, { env }: { env: Env }): Promise<Res
     if (op === "get") return reply(200, { doc: await store.get(auth, body.path) });
     if (op === "list") {
       return reply(200, { docs: await store.list(auth, body.collection, body.where, body.orderBy, body.limit) });
+    }
+    if (op === "batch") {
+      // Several reads in one request: each runs the same rules as its own
+      // get or list would, and fails on its own without failing the rest.
+      const results = await Promise.all(
+        items.map(async (it) => {
+          try {
+            if (it && typeof it.get === "string") return { doc: await store.get(auth, it.get) };
+            if (it && it.list) {
+              return { docs: await store.list(auth, it.list.collection, it.list.where, it.list.orderBy, it.list.limit) };
+            }
+            return { error: "Bad batch item.", code: "invalid-argument" };
+          } catch (err) {
+            if (err instanceof StoreError) return { error: err.message, code: err.code };
+            throw err;
+          }
+        }),
+      );
+      return reply(200, { results });
     }
     if (op === "write") {
       // Note anything aimed at the Claude member, to wake Claude right away.

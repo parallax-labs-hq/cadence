@@ -57,6 +57,13 @@ boards, change detection in under one second, cookies, outbound calls to Google.
 - **Live updates:** each `onSnapshot` listener is served by a shared poll
   (about every 2 seconds, faster while the tab is active) that asks for changes
   since the last sequence number and re-runs only the affected listeners.
+- **Batched reads:** listener reads that start together (opening a board
+  starts about twenty) go out as one `batch` request: one sign-in check, the
+  documents and collections fetched side by side, and each item checked by
+  the rules on its own (a refused item fails alone). The page also remembers
+  the last answer for each listener (in memory only, cleared on sign-out), so
+  reopening a board shows it at once while the fresh read runs.
+  `spacefast/test/store-batch.test.ts` checks the route.
 - **Access rules:** the server runs `firestore.rules` itself. A small rules
   interpreter (`spacefast/engine/rules.ts`) evaluates the file before every
   read and write, in the Worker route `/api/store`

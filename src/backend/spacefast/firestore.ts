@@ -5,7 +5,7 @@
 // writes go to the server, which checks access on every call. Live listeners
 // (onSnapshot) share one poll that asks the server which documents changed
 // since the last change number it saw.
-import { call, notifyLocalWrite, onLocalWrite } from './api';
+import { BackendError, call, notifyLocalWrite, onLocalWrite } from './api';
 
 // ---------------------------------------------------------------------------
 // Values
@@ -282,22 +282,69 @@ interface WireDoc {
   data: Record<string, unknown>;
 }
 
+// Reads from the app's own store that start within a few milliseconds of
+// each other (opening a board starts about twenty listeners at once) go to
+// the server as one batch: one sign-in check and one round trip instead of
+// twenty. Each read still runs its own rules check on the server.
+type BatchItem = { get: string } | { list: { collection: string; where: Filter[]; orderBy: Order[]; limit: number | null } };
+type BatchResult = { doc?: WireDoc | null; docs?: WireDoc[]; error?: string; code?: string };
+const BATCH_MAX = 30;
+const BATCH_WAIT_MS = 8;
+let batchQueue: { item: BatchItem; resolve: (r: BatchResult) => void; reject: (e: unknown) => void }[] = [];
+let batchTimer: ReturnType<typeof setTimeout> | null = null;
+
+function batchRead(item: BatchItem): Promise<BatchResult> {
+  return new Promise((resolve, reject) => {
+    batchQueue.push({ item, resolve, reject });
+    if (batchQueue.length >= BATCH_MAX) flushBatch();
+    else if (!batchTimer) batchTimer = setTimeout(flushBatch, BATCH_WAIT_MS);
+  });
+}
+
+function flushBatch(): void {
+  if (batchTimer) clearTimeout(batchTimer);
+  batchTimer = null;
+  const queued = batchQueue;
+  batchQueue = [];
+  for (let i = 0; i < queued.length; i += BATCH_MAX) {
+    const part = queued.slice(i, i + BATCH_MAX);
+    call<{ results: BatchResult[] }>('store', 'batch', { items: part.map((q) => q.item) }).then(
+      (res) => part.forEach((q, j) => q.resolve(res.results[j] || { error: 'No answer.', code: 'internal' })),
+      (err) => part.forEach((q) => q.reject(err))
+    );
+  }
+}
+
+function batchError(r: BatchResult): BackendError {
+  return new BackendError(r.code || 'internal', r.error || 'Request failed.');
+}
+
 async function fetchDocRaw(ref: DocumentReference): Promise<Raw | null> {
-  const res = await callFor(ref.firestore)<{ doc: WireDoc | null }>('store', 'get', { path: ref.path });
-  const raw = res.doc ? res.doc.data : null;
+  let doc: WireDoc | null;
+  if (ref.firestore._call) {
+    doc = (await ref.firestore._call<{ doc: WireDoc | null }>('store', 'get', { path: ref.path })).doc;
+  } else {
+    const r = await batchRead({ get: ref.path });
+    if (r.error) throw batchError(r);
+    doc = r.doc ?? null;
+  }
+  const raw = doc ? doc.data : null;
   if (!ref.firestore._call) known.set(ref.path, raw);
   return raw;
 }
 
 async function fetchQueryRaw(q: Query): Promise<WireDoc[]> {
-  const res = await callFor(q.firestore)<{ docs: WireDoc[] }>('store', 'list', {
-    collection: q.path,
-    where: q.filters,
-    orderBy: q.orders,
-    limit: q.max,
-  });
-  if (!q.firestore._call) res.docs.forEach((d) => known.set(d.path, d.data));
-  return res.docs;
+  const spec = { collection: q.path, where: q.filters, orderBy: q.orders, limit: q.max };
+  let docs: WireDoc[];
+  if (q.firestore._call) {
+    docs = (await q.firestore._call<{ docs: WireDoc[] }>('store', 'list', spec)).docs;
+  } else {
+    const r = await batchRead({ list: spec });
+    if (r.error) throw batchError(r);
+    docs = r.docs || [];
+  }
+  if (!q.firestore._call) docs.forEach((d) => known.set(d.path, d.data));
+  return docs;
 }
 
 function docSnapshot(ref: DocumentReference, raw: Raw | null): DocumentSnapshot {
@@ -604,6 +651,32 @@ export function writeBatch(db?: Firestore): WriteBatch {
 
 export type Unsubscribe = () => void;
 
+// Last server answer for each listened-to document or query, kept for this
+// page only (never saved to the device). Reopening a board shows it at once
+// while the fresh read runs, instead of an empty board.
+const lastAnswer = new Map<string, { raw: Raw | null } | { docs: WireDoc[] }>();
+const LAST_ANSWER_MAX = 400;
+
+function answerKey(target: DocumentReference | Query): string {
+  return target instanceof DocumentReference
+    ? 'd:' + target.path
+    : 'q:' + JSON.stringify([target.path, target.filters, target.orders, target.max]);
+}
+
+function rememberAnswer(key: string, value: { raw: Raw | null } | { docs: WireDoc[] }): void {
+  lastAnswer.delete(key);
+  lastAnswer.set(key, value);
+  if (lastAnswer.size > LAST_ANSWER_MAX) {
+    const oldest = lastAnswer.keys().next().value;
+    if (oldest !== undefined) lastAnswer.delete(oldest);
+  }
+}
+
+/** Forget remembered answers (sign-out). */
+export function clearSnapshotCache(): void {
+  lastAnswer.clear();
+}
+
 interface Listener {
   target: DocumentReference | Query;
   deliver: () => Promise<void>;
@@ -700,8 +773,13 @@ export function onSnapshot(
   let active = true;
   let lastJson = '';
 
-  // Last data the server sent: undefined until the first answer.
-  let server: ({ raw: Raw | null } | { docs: WireDoc[] }) & { since: number } | undefined;
+  // Last data the server sent: undefined until the first answer. A listener
+  // on the app's own store starts from the remembered answer, if any.
+  const key = target.firestore._call ? '' : answerKey(target);
+  const remembered = key ? lastAnswer.get(key) : undefined;
+  let server: ({ raw: Raw | null } | { docs: WireDoc[] }) & { since: number } | undefined = remembered
+    ? { ...remembered, since: -1 }
+    : undefined;
 
   const emit = () => {
     if (!active || server === undefined) return;
@@ -731,9 +809,15 @@ export function onSnapshot(
         // An older fetch that finishes late must not replace newer data.
         if (server && server.since > since) return;
         server = fetched;
+        if (key) {
+          const { since: _since, ...answer } = fetched;
+          rememberAnswer(key, answer as { raw: Raw | null } | { docs: WireDoc[] });
+        }
         emit();
       } catch (err) {
         if (!active) return;
+        const failed = (err as { code?: string }).code;
+        if (key && (failed === 'permission-denied' || failed === 'unauthenticated' || failed === 'not-found')) lastAnswer.delete(key);
         // A busy or unreachable server is not a real error for a listener:
         // try again shortly instead of leaving the screen empty.
         const code = (err as { code?: string }).code;
@@ -750,6 +834,11 @@ export function onSnapshot(
   };
 
   listeners.add(listener);
+  if (server !== undefined) {
+    // Show the remembered answer right after subscribing (callers expect the
+    // first snapshot to arrive asynchronously, as with Firebase).
+    queueMicrotask(emit);
+  }
   void listener.deliver();
   if (lastSeq === null && !polling) schedule(0);
   else if (!timer) schedule();
