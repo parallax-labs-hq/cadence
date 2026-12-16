@@ -17,10 +17,8 @@ The short version:
 
 Claude-specific notes:
 
-- Work on a `claude/...` branch and open a pull request into `main`. Do not push
-  to `main` directly. Fill in the PR description as a handoff note (what
-  changed, what is unfinished, how it was verified), because the next edit may
-  come from AI Studio.
-- When you share the PR, include the console merge commands from AGENTS.md
-  with the PR number and branch filled in. The owner merges from the terminal.
+- Push straight to `main`, no pull requests, one commit per task (owner,
+  2026-12-16). Pull first, since AI Studio may have pushed. Write brief but
+  complete commit messages: what changed, what is unfinished, how it was
+  verified, because the next edit may come from AI Studio.
 - Do not deploy. The owner runs `npm run deploy:prod`.

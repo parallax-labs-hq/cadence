@@ -15,7 +15,7 @@ in `security_spec.md`.
 The owner works on this repo from two sides:
 
 - **Google AI Studio / Gemini** (where the app started), which syncs with GitHub.
-- **Claude Code**, which works on `claude/...` branches and opens pull requests.
+- **Claude Code**, which pushes straight to `main`, one commit per task with a brief but complete message (owner, 2026-12-16).
 
 GitHub `main` is the source of truth. Neither tool's local copy is. Follow these
 rules so one assistant never silently undoes the other's work:
