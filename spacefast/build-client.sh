@@ -10,5 +10,8 @@ npm ci --no-audit --no-fund
 npm run build:spacefast
 cd ..
 rm -rf public && cp -r .app/spacefast/public public
+# The store Worker's rules engine (and the generated rules module) come from
+# the same checkout, so a deploy archive only needs sp/ and the config.
+rm -rf engine && cp -r .app/spacefast/engine engine
 rm -rf .app
 ls public
