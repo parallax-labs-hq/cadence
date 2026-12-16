@@ -1,0 +1,5 @@
+{
+  "name": "cadence-spacefast",
+  "private": true,
+  "scripts": { "build": "sh build-client.sh" }
+}

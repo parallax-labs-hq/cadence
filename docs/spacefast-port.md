@@ -62,12 +62,28 @@ boards, change detection in under one second, cookies, outbound calls to Google.
   whitelist, board roles, custom roles). The rules tests in
   `firestore.rules.test.ts` are the checklist: each case gets a server test.
 - **Sign-in:** the same pattern as Equity Picks. The page shows Google's
-  "Sign in with Google" button, a server Worker checks the ID token with
+  "Sign in with Google" button, a server route checks the ID token with
   Google (`oauth2.googleapis.com/tokeninfo`), requires a verified email, then
   creates a session and sets an HttpOnly cookie. The auth shim reports the user
   with the same fields the app reads from a Firebase `User`.
-- **Settings:** admin email, allowed domain and Google client ID are Space
-  variables, never committed.
+- **Settings:** Space variables, never committed: `CADENCE_GOOGLE_CLIENT_ID`,
+  `CADENCE_ADMIN_EMAIL`, and `CADENCE_MEMBERS` (comma-separated emails). Until
+  the rules port lands, only those emails can sign in or touch data.
+
+## Building and deploying
+
+- `npm run build:spacefast` builds the app with the stand-ins into
+  `spacefast/public/` (ignored by git). `npm run lint:spacefast` type-checks the
+  whole app against the stand-ins.
+- `spacefast/` is the Spacefast project: `sp/schema.ts` (docs, counters,
+  sessions), `sp/app/api/{auth,docs,selftest}/route.ts`, `sp/lib/session.ts`.
+  Run `sf check` there before publishing.
+- Deploy: send `spacefast/` (without `public/`) as a source archive build with
+  build command `sh build-client.sh`. The Spacefast build runner downloads this
+  repo at `CADENCE_REF` (default this branch), runs `npm ci` and
+  `npm run build:spacefast`, and copies the result into `public/`.
+- `/api/selftest` (daily cron) reports whether Google is reachable, whether the
+  settings are present, and the document count.
 
 ## Moving boards
 
