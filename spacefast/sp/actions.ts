@@ -10,7 +10,7 @@ import { nextSeq } from "./lib/store";
 
 function requireKey(key: string): void {
   const want = process.env.CADENCE_INTERNAL_KEY || "";
-  if (want.length < 32 || key !== want) throw new HttpError(403, "forbidden", "Not allowed.");
+  if (want.length < 16 || key !== want) throw new HttpError(403, "forbidden", "Not allowed.");
 }
 
 /** The signed-in member for a session cookie value, or null. */

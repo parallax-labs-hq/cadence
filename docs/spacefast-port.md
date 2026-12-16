@@ -79,7 +79,7 @@ boards, change detection in under one second, cookies, outbound calls to Google.
   creates a session and sets an HttpOnly cookie. The auth shim reports the user
   with the same fields the app reads from a Firebase `User`.
 - **Settings:** Space variables, never committed: `CADENCE_GOOGLE_CLIENT_ID`,
-  `CADENCE_ADMIN_EMAIL`, `CADENCE_INTERNAL_KEY` (secret, random, 32+
+  `CADENCE_ADMIN_EMAIL`, `CADENCE_INTERNAL_KEY` (secret, random, 16+ (32+ recommended)
   characters), optional `CADENCE_MEMBERS` (comma-separated emails) and
   optional `CADENCE_SCHOOL_DOMAIN` (fills the rules' domain placeholder; unset
   means no self-join domain).

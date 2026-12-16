@@ -71,7 +71,7 @@ function storageFor(env: Env, key: string): Storage {
 
 export async function POST(request: Request, { env }: { env: Env }): Promise<Response> {
   const key = String(env.CADENCE_INTERNAL_KEY || "");
-  if (key.length < 32) return reply(503, { error: "Cadence is not set up yet (CADENCE_INTERNAL_KEY).", code: "unavailable" });
+  if (key.length < 16) return reply(503, { error: "Cadence is not set up yet (CADENCE_INTERNAL_KEY).", code: "unavailable" });
   const url = new URL(request.url);
   const op = url.searchParams.get("op") || "";
   // Same-origin JSON only.
@@ -115,14 +115,14 @@ export async function POST(request: Request, { env }: { env: Env }): Promise<Res
 /** Health check (daily cron): settings present, rules parse, database reachable. Shows no data. */
 export async function GET(_request: Request, { env }: { env: Env }): Promise<Response> {
   const key = String(env.CADENCE_INTERNAL_KEY || "");
-  const out: Record<string, unknown> = { keySet: key.length >= 32, adminSet: !!env.CADENCE_ADMIN_EMAIL };
+  const out: Record<string, unknown> = { keySet: key.length >= 16, keyLength: key.length, adminSet: !!env.CADENCE_ADMIN_EMAIL };
   try {
     rulesFor(env);
     out.rules = "ok";
   } catch (err) {
     out.rules = String(err);
   }
-  if (out.keySet) {
+  if (key.length > 0) {
     try {
       const res = await storageFor(env, key).changes(null);
       out.db = "ok";
