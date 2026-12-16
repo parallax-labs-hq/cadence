@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["./*"],
+      "firebase/app": ["./src/backend/spacefast/app.ts"],
+      "firebase/auth": ["./src/backend/spacefast/auth.ts"],
+      "firebase/firestore": ["./src/backend/spacefast/firestore.ts"]
+    }
+  },
+  "include": ["src"]
+}

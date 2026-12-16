@@ -4,6 +4,18 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
+// VITE_BACKEND=spacefast swaps the Firebase SDK for the Spacefast stand-ins in
+// src/backend/spacefast (see docs/spacefast-port.md). The default build is
+// unchanged and still uses Firebase.
+const spacefastAliases: Record<string, string> =
+  process.env.VITE_BACKEND === 'spacefast'
+    ? {
+        'firebase/app': path.resolve(__dirname, 'src/backend/spacefast/app.ts'),
+        'firebase/auth': path.resolve(__dirname, 'src/backend/spacefast/auth.ts'),
+        'firebase/firestore': path.resolve(__dirname, 'src/backend/spacefast/firestore.ts'),
+      }
+    : {};
+
 export default defineConfig(() => {
   return {
     plugins: [
@@ -46,6 +58,7 @@ export default defineConfig(() => {
     },
     resolve: {
       alias: {
+        ...spacefastAliases,
         '@': path.resolve(__dirname, '.'),
       },
     },

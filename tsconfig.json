@@ -24,5 +24,5 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "exclude": ["dist", "build", "firestore.rules.test.ts", "scripts/rules-headroom.ts"]
+  "exclude": ["dist", "build", "spacefast", "firestore.rules.test.ts", "scripts/rules-headroom.ts"]
 }
