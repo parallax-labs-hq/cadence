@@ -39,7 +39,8 @@ export const storeOpen = query(
     // Reads run side by side: one board open asks for dozens of documents.
     const found = await Promise.all(wanted.map((path) => db.system.docs.list({ where: { path: path }, limit: 1 })));
     wanted.forEach((path, i) => {
-      const doc = found[i][0];
+      const hit = found[i];
+      const doc = hit ? hit[0] : undefined;
       const data = doc && !doc.deleted ? doc.data : "";
       docs.push({ path: path, data: data });
       if (path === listPath && data !== "") {
@@ -58,7 +59,8 @@ export const storeOpen = query(
     const listed: { path: string; data: string }[] = [];
     const lists: Record<string, { path: string; data: string }[]> = {};
     parents.forEach((parent, i) => {
-      const rowsN = listedRows[i].map((r) => ({ path: r.path, data: r.data }));
+      const got = listedRows[i] || [];
+      const rowsN = got.map((r) => ({ path: r.path, data: r.data }));
       lists[parent] = rowsN;
       if (parent === input.list) for (const r of rowsN) listed.push(r);
     });
