@@ -165,7 +165,9 @@ export function AccessDeniedView({
                 ? 'An administrator has paused access for your email address. Reach out to your instructor or workspace admin to re-activate your account.'
                 : canSelfEnrollWithCode
                   ? 'Your email is not on the workspace whitelist yet. Enter an 8-character admin-issued access code below to join automatically, or ask an administrator to whitelist your address.'
-                  : `Workspace self-enrollment is restricted to @${ALLOWED_SELF_JOIN_DOMAIN} accounts. Ask an administrator to add your external email address to the whitelist directly.`}
+                  : ALLOWED_SELF_JOIN_DOMAIN
+                    ? `Workspace self-enrollment is restricted to @${ALLOWED_SELF_JOIN_DOMAIN} accounts. Ask an administrator to add your external email address to the whitelist directly.`
+                    : 'Your email is not on the workspace whitelist yet. Ask an administrator to add it.'}
             </p>
           </div>
 

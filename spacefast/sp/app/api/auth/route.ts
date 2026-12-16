@@ -52,6 +52,7 @@ export async function POST(request: RouteRequest, { db }: RouteCtx): Promise<Rou
       photo: member.photo,
       expires: Date.now() + SESSION_DAYS * 86400000,
     });
+    await ensureAccessDocs(db, member);
     const cookie = COOKIE + "=" + token + "; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=" + String(SESSION_DAYS * 86400);
     return jsonWithCookie(200, { user: userJson(member) }, cookie);
   }
