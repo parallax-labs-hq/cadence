@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "allowJs": true,
+    "baseUrl": "../..",
+    "paths": {
+      "@firebase/rules-unit-testing": ["spacefast/test/rules-unit-testing.ts"],
+      "firebase/firestore": ["src/backend/spacefast/firestore.ts"]
+    }
+  }
+}

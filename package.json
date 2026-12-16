@@ -6,14 +6,15 @@
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
-    "build:spacefast": "VITE_BACKEND=spacefast vite build --outDir spacefast/public --emptyOutDir && node -e \"require('fs').cpSync('src/assets','spacefast/public/src/assets',{recursive:true})\"",
+    "build:spacefast": "node scripts/build-spacefast-rules.mjs && VITE_BACKEND=spacefast vite build --outDir spacefast/public --emptyOutDir && node -e \"require('fs').cpSync('src/assets','spacefast/public/src/assets',{recursive:true})\"",
     "preview": "vite preview",
     "rules:build": "node scripts/build-rules.mjs",
     "test:rules": "firebase emulators:exec --only firestore --project cadence-rbac-test \"tsx firestore.rules.test.ts && tsx scripts/rules-headroom.ts\"",
     "deploy:prod": "npm run rules:build && npm run build && firebase deploy --only hosting,firestore:rules",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "lint:spacefast": "tsc --noEmit -p tsconfig.spacefast.json"
+    "lint:spacefast": "node scripts/build-spacefast-rules.mjs && tsc --noEmit -p tsconfig.spacefast.json",
+    "test:rules:spacefast": "tsx --tsconfig spacefast/test/tsconfig.json firestore.rules.test.ts"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",

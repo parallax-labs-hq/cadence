@@ -95,11 +95,19 @@ function decode(value: unknown): unknown {
 // References and queries
 // ---------------------------------------------------------------------------
 
+type CallFn = <T>(route: string, op: string, body?: unknown) => Promise<T>;
+
 export interface Firestore {
   readonly type: 'firestore';
+  /** Transport override (the local rules tests use one per signed-in user). */
+  readonly _call?: CallFn;
 }
 
 const FIRESTORE: Firestore = { type: 'firestore' };
+
+function callFor(db: Firestore): CallFn {
+  return db._call || call;
+}
 
 export function getFirestore(..._args: unknown[]): Firestore {
   return FIRESTORE;
@@ -124,14 +132,16 @@ export class DocumentReference {
   readonly type = 'document';
   readonly path: string;
   readonly id: string;
+  readonly firestore: Firestore;
 
-  constructor(path: string) {
+  constructor(path: string, firestore: Firestore = FIRESTORE) {
     this.path = path;
     this.id = path.split('/').pop() || '';
+    this.firestore = firestore;
   }
 
   get parent(): CollectionReference {
-    return new CollectionReference(this.path.split('/').slice(0, -1).join('/'));
+    return new CollectionReference(this.path.split('/').slice(0, -1).join('/'), this.firestore);
   }
 }
 
@@ -144,12 +154,14 @@ export class Query {
   readonly filters: Filter[];
   readonly orders: Order[];
   readonly max: number | null;
+  readonly firestore: Firestore;
 
-  constructor(path: string, filters: Filter[] = [], orders: Order[] = [], max: number | null = null) {
+  constructor(path: string, filters: Filter[] = [], orders: Order[] = [], max: number | null = null, firestore: Firestore = FIRESTORE) {
     this.path = path;
     this.filters = filters;
     this.orders = orders;
     this.max = max;
+    this.firestore = firestore;
   }
 }
 
@@ -157,8 +169,8 @@ export class CollectionReference extends Query {
   readonly type = 'collection';
   readonly id: string;
 
-  constructor(path: string) {
-    super(path);
+  constructor(path: string, firestore: Firestore = FIRESTORE) {
+    super(path, [], [], null, firestore);
     this.id = path.split('/').pop() || '';
   }
 }
@@ -169,19 +181,23 @@ function basePath(base: Base): string {
   return 'path' in base ? base.path : '';
 }
 
+function baseDb(base: Base): Firestore {
+  return base.type === 'firestore' ? base : base.firestore;
+}
+
 export function doc(base: Base, ...segments: string[]): DocumentReference {
   if (base instanceof CollectionReference && segments.length === 0) {
-    return new DocumentReference(joinPath(base.path, [randomId()]));
+    return new DocumentReference(joinPath(base.path, [randomId()]), base.firestore);
   }
   const path = joinPath(basePath(base), segments);
   if (path.split('/').length % 2 !== 0) throw new Error(`Invalid document reference: ${path}`);
-  return new DocumentReference(path);
+  return new DocumentReference(path, baseDb(base));
 }
 
 export function collection(base: Base, ...segments: string[]): CollectionReference {
   const path = joinPath(basePath(base), segments);
   if (path.split('/').length % 2 !== 1) throw new Error(`Invalid collection reference: ${path}`);
-  return new CollectionReference(path);
+  return new CollectionReference(path, baseDb(base));
 }
 
 interface Constraint {
@@ -189,19 +205,19 @@ interface Constraint {
 }
 
 export function where(field: string, op: Filter[1], value: unknown): Constraint {
-  return { apply: (q) => new Query(q.path, [...q.filters, [field, op, encode(value)]], q.orders, q.max) };
+  return { apply: (q) => new Query(q.path, [...q.filters, [field, op, encode(value)]], q.orders, q.max, q.firestore) };
 }
 
 export function orderBy(field: string, dir: 'asc' | 'desc' = 'asc'): Constraint {
-  return { apply: (q) => new Query(q.path, q.filters, [...q.orders, [field, dir]], q.max) };
+  return { apply: (q) => new Query(q.path, q.filters, [...q.orders, [field, dir]], q.max, q.firestore) };
 }
 
 export function limit(n: number): Constraint {
-  return { apply: (q) => new Query(q.path, q.filters, q.orders, n) };
+  return { apply: (q) => new Query(q.path, q.filters, q.orders, n, q.firestore) };
 }
 
 export function query(q: Query, ...constraints: Constraint[]): Query {
-  return constraints.reduce((acc, c) => c.apply(acc), new Query(q.path, q.filters, q.orders, q.max));
+  return constraints.reduce((acc, c) => c.apply(acc), new Query(q.path, q.filters, q.orders, q.max, q.firestore));
 }
 
 // ---------------------------------------------------------------------------
@@ -214,8 +230,8 @@ export class DocumentSnapshot {
   private readonly raw: Record<string, unknown> | null;
   readonly metadata = { hasPendingWrites: false, fromCache: false };
 
-  constructor(path: string, raw: Record<string, unknown> | null) {
-    this.ref = new DocumentReference(path);
+  constructor(path: string, raw: Record<string, unknown> | null, firestore: Firestore = FIRESTORE) {
+    this.ref = new DocumentReference(path, firestore);
     this.id = this.ref.id;
     this.raw = raw;
   }
@@ -267,18 +283,18 @@ interface WireDoc {
 }
 
 async function fetchDoc(ref: DocumentReference): Promise<DocumentSnapshot> {
-  const res = await call<{ doc: WireDoc | null }>('docs', 'get', { path: ref.path });
-  return new DocumentSnapshot(ref.path, res.doc ? res.doc.data : null);
+  const res = await callFor(ref.firestore)<{ doc: WireDoc | null }>('store', 'get', { path: ref.path });
+  return new DocumentSnapshot(ref.path, res.doc ? res.doc.data : null, ref.firestore);
 }
 
 async function fetchQuery(q: Query): Promise<QuerySnapshot> {
-  const res = await call<{ docs: WireDoc[] }>('docs', 'list', {
+  const res = await callFor(q.firestore)<{ docs: WireDoc[] }>('store', 'list', {
     collection: q.path,
     where: q.filters,
     orderBy: q.orders,
     limit: q.max,
   });
-  return new QuerySnapshot(res.docs.map((d) => new QueryDocumentSnapshot(d.path, d.data)));
+  return new QuerySnapshot(res.docs.map((d) => new QueryDocumentSnapshot(d.path, d.data, q.firestore)));
 }
 
 export function getDoc(ref: DocumentReference): Promise<DocumentSnapshot> {
@@ -302,22 +318,22 @@ type Write =
   | { type: 'update'; path: string; data: unknown }
   | { type: 'delete'; path: string };
 
-async function commit(writes: Write[]): Promise<void> {
+async function commit(db: Firestore, writes: Write[]): Promise<void> {
   if (writes.length === 0) return;
-  await call('docs', 'write', { writes });
+  await callFor(db)('store', 'write', { writes });
   notifyLocalWrite();
 }
 
 export function setDoc(ref: DocumentReference, data: Record<string, unknown>, options?: { merge?: boolean }): Promise<void> {
-  return commit([{ type: 'set', path: ref.path, data: encode(data), merge: !!options?.merge }]);
+  return commit(ref.firestore, [{ type: 'set', path: ref.path, data: encode(data), merge: !!options?.merge }]);
 }
 
 export function updateDoc(ref: DocumentReference, data: Record<string, unknown>): Promise<void> {
-  return commit([{ type: 'update', path: ref.path, data: encode(data) }]);
+  return commit(ref.firestore, [{ type: 'update', path: ref.path, data: encode(data) }]);
 }
 
 export function deleteDoc(ref: DocumentReference): Promise<void> {
-  return commit([{ type: 'delete', path: ref.path }]);
+  return commit(ref.firestore, [{ type: 'delete', path: ref.path }]);
 }
 
 export async function addDoc(ref: CollectionReference, data: Record<string, unknown>): Promise<DocumentReference> {
@@ -329,6 +345,11 @@ export async function addDoc(ref: CollectionReference, data: Record<string, unkn
 export class WriteBatch {
   private writes: Write[] = [];
   private done = false;
+  private readonly db: Firestore;
+
+  constructor(db: Firestore = FIRESTORE) {
+    this.db = db;
+  }
 
   set(ref: DocumentReference, data: Record<string, unknown>, options?: { merge?: boolean }): WriteBatch {
     this.writes.push({ type: 'set', path: ref.path, data: encode(data), merge: !!options?.merge });
@@ -348,12 +369,12 @@ export class WriteBatch {
   commit(): Promise<void> {
     if (this.done) return Promise.reject(new Error('A write batch can only be committed once.'));
     this.done = true;
-    return commit(this.writes);
+    return commit(this.db, this.writes);
   }
 }
 
-export function writeBatch(_db?: Firestore): WriteBatch {
-  return new WriteBatch();
+export function writeBatch(db?: Firestore): WriteBatch {
+  return new WriteBatch(db);
 }
 
 // ---------------------------------------------------------------------------
@@ -375,9 +396,19 @@ let polling = false;
 const POLL_VISIBLE_MS = 2000;
 const POLL_HIDDEN_MS = 15000;
 
-function touches(target: DocumentReference | Query, changed: string): boolean {
-  if (target instanceof DocumentReference) return target.path === changed;
-  return changed.split('/').slice(0, -1).join('/') === target.path;
+// The change feed lists SHA-256 hashes of each changed document's path and of
+// its collection's path, so it never shows ids or emails.
+const hashCache = new Map<string, Promise<string>>();
+
+function pathHash(path: string): Promise<string> {
+  let h = hashCache.get(path);
+  if (!h) {
+    h = crypto.subtle
+      .digest('SHA-256', new TextEncoder().encode(path))
+      .then((buf) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('').slice(0, 32));
+    hashCache.set(path, h);
+  }
+  return h;
 }
 
 function schedule(delay?: number): void {
@@ -394,12 +425,14 @@ async function poll(): Promise<void> {
   if (polling) return;
   polling = true;
   try {
-    const res = await call<{ seq: number; paths: string[] | null }>('docs', 'changes', { since: lastSeq });
+    const res = await call<{ seq: number; changed: string[] | null }>('store', 'changes', { since: lastSeq });
     const first = lastSeq === null;
     lastSeq = res.seq;
     if (!first) {
-      const changed = res.paths;
-      const due = Array.from(listeners).filter((l) => changed === null || changed.some((p) => touches(l.target, p)));
+      const changed = res.changed === null ? null : new Set(res.changed);
+      const all = Array.from(listeners);
+      const hashes = await Promise.all(all.map((l) => pathHash(l.target.path)));
+      const due = all.filter((_l, i) => changed === null || changed.has(hashes[i]));
       await Promise.all(due.map((l) => l.deliver()));
     }
   } catch (err) {

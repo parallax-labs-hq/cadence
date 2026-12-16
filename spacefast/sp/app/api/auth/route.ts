@@ -1,6 +1,6 @@
 import type { RouteCtx, RouteRequest, RouteResponse } from "spacepress/server";
 import { ensureAccessDocs } from "../../../lib/store";
-import { COOKIE, SESSION_DAYS, cookieToken, currentMember, isMemberEmail, json, jsonWithCookie, sha256 } from "../../../lib/session";
+import { COOKIE, SESSION_DAYS, cookieToken, currentMember, isAllowedEmail, json, jsonWithCookie, sha256 } from "../../../lib/session";
 
 // Sign-in for the Spacefast build (same pattern as Equity Picks): the page gets
 // an ID token from Google's button, we ask Google to check it, then we start
@@ -41,7 +41,7 @@ export async function POST(request: RouteRequest, { db }: RouteCtx): Promise<Rou
     if (info.aud !== clientId) return json(401, { error: "That sign-in was made for another app.", code: "unauthenticated" });
     if (String(info.email_verified) !== "true") return json(401, { error: "Google has not verified that email address.", code: "unauthenticated" });
     if (Number(info.exp || "0") * 1000 < Date.now()) return json(401, { error: "That sign-in expired. Try again.", code: "unauthenticated" });
-    if (!isMemberEmail(email)) return json(403, { error: "This account is not on this Cadence team.", code: "permission-denied" });
+    if (!(await isAllowedEmail(db, email))) return json(403, { error: "This account is not on this Cadence team.", code: "permission-denied" });
     const token = crypto.randomUUID() + crypto.randomUUID();
     const member = { uid: "g" + String(info.sub || ""), email: email, name: String(info.name || email), photo: String(info.picture || "") };
     await db.system.sessions.create({

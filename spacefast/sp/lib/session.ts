@@ -44,6 +44,21 @@ export function isMemberEmail(email: string): boolean {
   return wanted === admin || list.indexOf(wanted) >= 0;
 }
 
+/**
+ * Who may sign in: the admin, anyone in CADENCE_MEMBERS, and anyone the admin
+ * has added in Cadence's own whitelist screen (an active whitelist/<email> doc).
+ */
+export async function isAllowedEmail(db: RouteCtx["db"], email: string): Promise<boolean> {
+  const wanted = email.trim().toLowerCase();
+  if (!wanted) return false;
+  if (isMemberEmail(wanted)) return true;
+  const rows = await db.system.docs.list({ where: { path: "whitelist/" + wanted }, limit: 1 });
+  const row = rows[0];
+  if (!row || row.deleted) return false;
+  const data = JSON.parse(row.data) as { active?: boolean };
+  return data.active === true;
+}
+
 export async function currentMember(request: RouteRequest, db: RouteCtx["db"]): Promise<Member | null> {
   const token = cookieToken(request);
   if (!token) return null;
@@ -51,6 +66,6 @@ export async function currentMember(request: RouteRequest, db: RouteCtx["db"]): 
   const row = rows[0];
   if (!row) return null;
   if (row.expires < Date.now()) return null;
-  if (!isMemberEmail(row.email)) return null;
+  if (!(await isAllowedEmail(db, row.email))) return null;
   return { uid: row.uid, email: row.email, name: row.name, photo: row.photo };
 }

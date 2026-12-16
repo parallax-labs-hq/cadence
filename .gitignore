@@ -13,3 +13,5 @@ firebase-applet-config.json
 # Spacefast server project: built client and local CLI link
 spacefast/public/
 spacefast/node_modules
+spacefast/.spacefast/
+spacefast/sp/_generated/
