@@ -282,19 +282,40 @@ interface WireDoc {
   data: Record<string, unknown>;
 }
 
-async function fetchDoc(ref: DocumentReference): Promise<DocumentSnapshot> {
+async function fetchDocRaw(ref: DocumentReference): Promise<Raw | null> {
   const res = await callFor(ref.firestore)<{ doc: WireDoc | null }>('store', 'get', { path: ref.path });
-  return new DocumentSnapshot(ref.path, res.doc ? res.doc.data : null, ref.firestore);
+  const raw = res.doc ? res.doc.data : null;
+  if (!ref.firestore._call) known.set(ref.path, raw);
+  return raw;
 }
 
-async function fetchQuery(q: Query): Promise<QuerySnapshot> {
+async function fetchQueryRaw(q: Query): Promise<WireDoc[]> {
   const res = await callFor(q.firestore)<{ docs: WireDoc[] }>('store', 'list', {
     collection: q.path,
     where: q.filters,
     orderBy: q.orders,
     limit: q.max,
   });
-  return new QuerySnapshot(res.docs.map((d) => new QueryDocumentSnapshot(d.path, d.data, q.firestore)));
+  if (!q.firestore._call) res.docs.forEach((d) => known.set(d.path, d.data));
+  return res.docs;
+}
+
+function docSnapshot(ref: DocumentReference, raw: Raw | null): DocumentSnapshot {
+  return new DocumentSnapshot(ref.path, raw, ref.firestore);
+}
+
+function querySnapshot(q: Query, docs: WireDoc[]): QuerySnapshot {
+  return new QuerySnapshot(docs.map((d) => new QueryDocumentSnapshot(d.path, d.data, q.firestore)));
+}
+
+async function fetchDoc(ref: DocumentReference): Promise<DocumentSnapshot> {
+  const raw = await fetchDocRaw(ref);
+  return docSnapshot(ref, ref.firestore._call ? raw : overlay(ref.path, raw));
+}
+
+async function fetchQuery(q: Query): Promise<QuerySnapshot> {
+  const docs = await fetchQueryRaw(q);
+  return querySnapshot(q, q.firestore._call ? docs : overlayQuery(q, docs));
 }
 
 export function getDoc(ref: DocumentReference): Promise<DocumentSnapshot> {
@@ -318,10 +339,174 @@ type Write =
   | { type: 'update'; path: string; data: unknown }
   | { type: 'delete'; path: string };
 
+// Local writes show up in open listeners right away, the way the Firebase SDK
+// does it (latency compensation): each batch waits in `pending` while the
+// server saves it, and every snapshot is shown with the pending batches laid
+// over the last server data. If the server refuses a batch, it is dropped and
+// the listeners go back to the server's data.
+const pending: Write[][] = [];
+// Latest server data seen for each document, so an update to a document that
+// a query has not returned yet (it is moving into that query) can be shown.
+const known = new Map<string, Raw | null>();
+
 async function commit(db: Firestore, writes: Write[]): Promise<void> {
   if (writes.length === 0) return;
-  await callFor(db)('store', 'write', { writes });
+  const batch = writes;
+  // Only the app's own store gets the local preview; test transports do not.
+  const preview = !db._call;
+  if (preview) {
+    pending.push(batch);
+    refreshLocal();
+  }
+  try {
+    await callFor(db)('store', 'write', { writes });
+  } catch (err) {
+    if (preview) {
+      dropPending(batch);
+      refreshLocal();
+    }
+    throw err;
+  }
+  if (preview) dropPending(batch);
   notifyLocalWrite();
+}
+
+function dropPending(batch: Write[]): void {
+  const i = pending.indexOf(batch);
+  if (i >= 0) pending.splice(i, 1);
+}
+
+type Raw = Record<string, unknown>;
+
+function resolveSentinels(value: unknown, now: number): unknown {
+  if (Array.isArray(value)) return value.map((v) => resolveSentinels(v, now));
+  if (value && typeof value === 'object') {
+    const obj = value as Raw;
+    if (obj.__sv === 'ts' && Object.keys(obj).length === 1) return { __ts: now };
+    const out: Raw = {};
+    Object.entries(obj).forEach(([k, v]) => {
+      out[k] = resolveSentinels(v, now);
+    });
+    return out;
+  }
+  return value;
+}
+
+function isPlain(v: unknown): v is Raw {
+  return !!v && typeof v === 'object' && !Array.isArray(v) && !('__ts' in (v as Raw));
+}
+
+function deepMerge(base: Raw, patch: Raw): Raw {
+  const out: Raw = { ...base };
+  Object.entries(patch).forEach(([k, v]) => {
+    out[k] = isPlain(v) && isPlain(out[k]) ? deepMerge(out[k] as Raw, v) : v;
+  });
+  return out;
+}
+
+function applyUpdate(base: Raw, patch: Raw): Raw {
+  const out: Raw = JSON.parse(JSON.stringify(base));
+  Object.entries(patch).forEach(([key, v]) => {
+    const parts = key.split('.');
+    let cur = out;
+    parts.slice(0, -1).forEach((part) => {
+      if (!isPlain(cur[part])) cur[part] = {};
+      cur = cur[part] as Raw;
+    });
+    cur[parts[parts.length - 1]] = v;
+  });
+  return out;
+}
+
+/** A document's data with the pending local writes laid over it. */
+function overlay(path: string, raw: Raw | null): Raw | null {
+  const now = Date.now();
+  let cur = raw;
+  pending.forEach((batch) =>
+    batch.forEach((w) => {
+      if (w.path !== path) return;
+      const data = resolveSentinels((w as { data?: unknown }).data, now) as Raw;
+      if (w.type === 'delete') cur = null;
+      else if (w.type === 'set') cur = w.merge && cur ? deepMerge(cur, data) : w.merge ? deepMerge({}, data) : data;
+      else if (cur) cur = applyUpdate(cur, data);
+    })
+  );
+  return cur;
+}
+
+function fieldOf(data: Raw, path: string): unknown {
+  return path.split('.').reduce<unknown>((acc, k) => (acc && typeof acc === 'object' ? (acc as Raw)[k] : undefined), data);
+}
+
+function plainValue(v: unknown): unknown {
+  return v && typeof v === 'object' && '__ts' in (v as Raw) ? (v as Raw).__ts : v;
+}
+
+function same(a: unknown, b: unknown): boolean {
+  return JSON.stringify(plainValue(a)) === JSON.stringify(plainValue(b));
+}
+
+function compare(a: unknown, b: unknown): number {
+  const x = plainValue(a) as number | string | boolean;
+  const y = plainValue(b) as number | string | boolean;
+  if (x === y) return 0;
+  return x < y ? -1 : 1;
+}
+
+function matchesFilter(data: Raw, [f, op, v]: Filter): boolean {
+  const value = fieldOf(data, f);
+  switch (op) {
+    case '==':
+      return same(value, v);
+    case '!=':
+      return value !== undefined && !same(value, v);
+    case 'in':
+      return Array.isArray(v) && v.some((x) => same(value, x));
+    case 'array-contains':
+      return Array.isArray(value) && value.some((x) => same(x, v));
+    case '<':
+      return value !== undefined && compare(value, v) < 0;
+    case '<=':
+      return value !== undefined && compare(value, v) <= 0;
+    case '>':
+      return value !== undefined && compare(value, v) > 0;
+    case '>=':
+      return value !== undefined && compare(value, v) >= 0;
+    default:
+      return true;
+  }
+}
+
+/** Server query results with pending local writes applied, re-filtered and re-sorted. */
+function overlayQuery(q: Query, docs: WireDoc[]): WireDoc[] {
+  if (pending.length === 0) return docs;
+  const byPath = new Map<string, Raw | null>();
+  docs.forEach((d) => byPath.set(d.path, d.data));
+  pending.forEach((batch) =>
+    batch.forEach((w) => {
+      if (w.path.split('/').slice(0, -1).join('/') === q.path && !byPath.has(w.path)) byPath.set(w.path, known.get(w.path) ?? null);
+    })
+  );
+  let rows: WireDoc[] = [];
+  byPath.forEach((raw, path) => {
+    const data = overlay(path, raw);
+    if (data && q.filters.every((f) => matchesFilter(data, f))) rows.push({ path, data });
+  });
+  if (q.orders.length) {
+    rows = rows.filter((r) => q.orders.every(([f]) => fieldOf(r.data, f) !== undefined));
+    rows.sort((a, b) => {
+      for (const [f, dir] of q.orders) {
+        const c = compare(fieldOf(a.data, f), fieldOf(b.data, f));
+        if (c !== 0) return dir === 'desc' ? -c : c;
+      }
+      return a.path < b.path ? -1 : 1;
+    });
+  } else rows.sort((a, b) => (a.path < b.path ? -1 : 1));
+  return q.max !== null ? rows.slice(0, q.max) : rows;
+}
+
+function refreshLocal(): void {
+  listeners.forEach((l) => l.showLocal());
 }
 
 export function setDoc(ref: DocumentReference, data: Record<string, unknown>, options?: { merge?: boolean }): Promise<void> {
@@ -386,6 +571,8 @@ export type Unsubscribe = () => void;
 interface Listener {
   target: DocumentReference | Query;
   deliver: () => Promise<void>;
+  /** Re-show the last server data with the pending local writes on top. */
+  showLocal: () => void;
 }
 
 const listeners = new Set<Listener>();
@@ -467,19 +654,34 @@ export function onSnapshot(
   let active = true;
   let lastJson = '';
 
+  // Last data the server sent: undefined until the first answer.
+  let server: { raw: Raw | null } | { docs: WireDoc[] } | undefined;
+
+  const emit = () => {
+    if (!active || server === undefined) return;
+    const snap =
+      'docs' in server
+        ? querySnapshot(target as Query, overlayQuery(target as Query, server.docs))
+        : docSnapshot(target as DocumentReference, overlay(target.path, server.raw));
+    const json =
+      snap instanceof QuerySnapshot
+        ? JSON.stringify(snap.docs.map((d) => [d.ref.path, d.data()]))
+        : JSON.stringify([snap.exists(), snap.data()]);
+    if (json === lastJson) return;
+    lastJson = json;
+    next(snap);
+  };
+
   const listener: Listener = {
     target,
+    showLocal: emit,
     deliver: async () => {
       try {
-        const snap = target instanceof DocumentReference ? await fetchDoc(target) : await fetchQuery(target);
-        if (!active) return;
-        const json =
-          snap instanceof QuerySnapshot
-            ? JSON.stringify(snap.docs.map((d) => [d.ref.path, d.data()]))
-            : JSON.stringify([snap.exists(), snap.data()]);
-        if (json === lastJson) return;
-        lastJson = json;
-        next(snap);
+        server =
+          target instanceof DocumentReference
+            ? { raw: await fetchDocRaw(target) }
+            : { docs: await fetchQueryRaw(target) };
+        emit();
       } catch (err) {
         if (!active) return;
         // A busy or unreachable server is not a real error for a listener:
