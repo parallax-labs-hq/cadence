@@ -27,6 +27,7 @@ export const AdminPage = lazyNamed(() => import('./AdminPage'), 'AdminPage');
 export const AllChatsModal = lazyNamed(() => import('./AllChatsModal'), 'AllChatsModal');
 export const BlockStatsModal = lazyNamed(() => import('./BlockStatsModal'), 'BlockStatsModal');
 export const BoardModal = lazyNamed(() => import('./BoardModal'), 'BoardModal');
+export const BoardBackgroundModal = lazyNamed(() => import('./BoardBackgroundModal'), 'BoardBackgroundModal');
 export const CalendarTimelineView = lazyNamed(() => import('./CalendarTimelineView'), 'CalendarTimelineView');
 export const ColumnSettingsModal = lazyNamed(() => import('./ColumnSettingsModal'), 'ColumnSettingsModal');
 export const CreateTaskModal = lazyNamed(() => import('./CreateTaskModal'), 'CreateTaskModal');

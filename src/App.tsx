@@ -10,6 +10,7 @@ import {
   ChevronDown,
   Columns3,
   Copy,
+  Image as ImageIcon,
   Menu,
   History,
   Target,
@@ -34,6 +35,7 @@ import {
   ActivityModal,
   AdminPage,
   AllChatsModal,
+  BoardBackgroundModal,
   BoardModal,
   CalendarTimelineView,
   ColumnSettingsModal,
@@ -314,6 +316,7 @@ function WorkspaceApp() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() =>
     loadStoredSidebarCollapsed()
   );
+  const [managerBgOpen, setManagerBgOpen] = useState(false);
   const [boardModalState, setBoardModalState] = useState<{
     mode: 'create' | 'edit';
     board?: Board;
@@ -875,6 +878,15 @@ function WorkspaceApp() {
       canManageSharing: false,
       roleLabel: resolveRoleFromPermissions(myMembership, activeBoard.customRoles ?? []).label,
     };
+  }, [activeBoard, user, isAdmin, members]);
+
+  // Board Managers who don't own the board can still change its background
+  // (rules r15); owners and admins do it in Board Settings.
+  const canManagerChangeBackground = useMemo(() => {
+    if (!activeBoard || !user || isAdmin || activeBoard.ownerId === user.uid) return false;
+    if (activeBoard.status !== 'active') return false;
+    const mine = members.find((m) => m.uid === user.uid);
+    return Boolean(mine && mine.canView && mine.role === 'manager');
   }, [activeBoard, user, isAdmin, members]);
 
   // Assignee dropdown options (Creator + Members + current Admin)
@@ -1674,6 +1686,18 @@ function WorkspaceApp() {
               </button>
             )}
 
+            {workspacePage !== 'admin' && activeBoard && canManagerChangeBackground && (
+              <button
+                type="button"
+                onClick={() => setManagerBgOpen(true)}
+                aria-label="Board background"
+                title="Board background"
+                className="p-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors shrink-0"
+              >
+                <ImageIcon className="w-4 h-4" />
+              </button>
+            )}
+
             {workspacePage !== 'admin' && activeBoard && (isAdmin || activeBoard.ownerId === user.uid) && (
               <button
                 type="button"
@@ -2201,6 +2225,15 @@ function WorkspaceApp() {
       </div>
 
       {/* Modals */}
+      {managerBgOpen && activeBoard && canManagerChangeBackground && (
+        <BoardBackgroundModal
+          board={activeBoard}
+          backgrounds={boardBackgrounds}
+          canEdit
+          isAdmin={false}
+          onClose={() => setManagerBgOpen(false)}
+        />
+      )}
       {boardModalState && (
         <BoardModal
           key={`${boardModalState.mode}-${boardModalState.createTab ?? 'template'}-${boardModalState.cloneSourceBoardId ?? boardModalState.board?.id ?? 'new'}`}

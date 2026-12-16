@@ -1,5 +1,5 @@
 rules_version = '2';
-// Cadence rules build: 2026-12-10-r14 (deploy check marker; comment only, no effect on access)
+// Cadence rules build: 2026-12-16-r15 (deploy check marker; comment only, no effect on access)
 // Template: the admin-email and school-domain placeholders below are filled from .env.local
 // by `npm run rules:build` into build/firestore.rules, which is what gets deployed.
 service cloud.firestore {
@@ -178,6 +178,12 @@ service cloud.firestore {
       return isAdmin()
         || isBoardOwner(boardId)
         || (m != null && ('canDeleteTasks' in m.data) && m.data.canDeleteTasks == true);
+    }
+
+    // Board Managers (member role 'manager') may change the board background (r15).
+    function isBoardManagerRole(boardId) {
+      let m = getMember(boardId, request.auth.uid);
+      return m != null && m.data.canView == true && ('role' in m.data) && m.data.role == 'manager';
     }
 
     function canManageColumnsOnBoard(boardId) {
@@ -1301,6 +1307,12 @@ service cloud.firestore {
                 && incoming().prereqGatedColumnIds[0] == incoming().prereqGateColumnId
                 && exists(/databases/$(database)/documents/boards/$(boardId)/columns/$(incoming().prereqGateColumnId))))
             && canManageColumnsOnBoard(boardId)
+          ) ||
+          // Board background: Board Managers as well as the owner (r15).
+          (
+            existing().status == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['backgroundImageUrl', 'surfaceOpacityEnabled', 'surfaceOpacity', 'updatedAt'])
+            && isBoardManagerRole(boardId)
           ) ||
           (
             existing().status != 'archived'

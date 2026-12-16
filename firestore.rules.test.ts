@@ -994,6 +994,14 @@ async function runTests() {
   await assertSucceeds(updateDoc(doc(dbCreator, 'boards', 'board_1'), gate('', [])));
   await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1'), gate('col_2', ['col_2', 'col_3'])));
 
+  // Board background (r15): Board Managers may change it, contributors may not, and only the background fields.
+  const bg = (url: string) => ({ backgroundImageUrl: url, surfaceOpacityEnabled: true, surfaceOpacity: 76, updatedAt: serverTimestamp() });
+  await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1'), bg('/src/assets/backgrounds/inside-pc.webp')));
+  await assertFails(updateDoc(doc(dbContrib, 'boards', 'board_1'), bg('/src/assets/backgrounds/inside-pc.webp')));
+  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1'), { ...bg(''), title: 'Renamed by manager' }));
+  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_archived'), bg('')));
+  await assertSucceeds(updateDoc(doc(dbCreator, 'boards', 'board_1'), bg('')));
+
   // Gate on moves: a contributor can't move dep_1 (5 prerequisites, none done) past the gate.
   const move = (db: typeof dbManager, col: string) => updateDoc(dep(db), { columnId: col, position: 100, placedOnColumnAt: '2026-12-10', updatedAt: serverTimestamp() });
   await assertFails(move(dbContrib, 'col_2'));
