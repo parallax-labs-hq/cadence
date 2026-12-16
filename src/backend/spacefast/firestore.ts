@@ -482,6 +482,15 @@ export function onSnapshot(
         next(snap);
       } catch (err) {
         if (!active) return;
+        // A busy or unreachable server is not a real error for a listener:
+        // try again shortly instead of leaving the screen empty.
+        const code = (err as { code?: string }).code;
+        if (code === 'resource-exhausted' || code === 'unavailable' || code === 'internal') {
+          setTimeout(() => {
+            if (active) void listener.deliver();
+          }, 3000);
+          return;
+        }
         if (fail) fail(err as Error);
         else console.error('Cadence: listener failed', err);
       }
