@@ -116,7 +116,11 @@ export async function POST(request: Request, { env }: { env: Env }): Promise<Res
   }
 
   try {
-    const opened = (await env.SPACE.action("storeOpen", { key, token: cookieToken(request), paths: prefetchPaths(op, body) })).data;
+    const listParent = op === "list" && typeof body.collection === "string" ? body.collection : "";
+    const since = op === "changes" ? (typeof body.since === "number" ? body.since : -1) : -2;
+    const opened = (
+      await env.SPACE.action("storeOpen", { key, token: cookieToken(request), paths: prefetchPaths(op, body), list: listParent, since })
+    ).data;
     const member = opened && opened.member;
     if (!member) return reply(401, { error: "Please sign in again.", code: "unauthenticated" });
     const cache = new Map<string, DocData | null>();
@@ -125,7 +129,17 @@ export async function POST(request: Request, { env }: { env: Env }): Promise<Res
       uid: member.uid,
       token: { sub: member.uid, email: member.email, email_verified: true, name: member.name },
     };
-    const store = new Store(rulesFor(env), storageFor(env, key, cache));
+    const storage = storageFor(env, key, cache);
+    if (listParent) {
+      const listed = (opened.listed as { path: string; data: string }[]).map((d) => ({ path: d.path, data: JSON.parse(d.data) as DocData }));
+      const listOnce = storage.list;
+      storage.list = async (parent) => (parent === listParent ? listed : listOnce(parent));
+    }
+    if (op === "changes") {
+      const pre = { seq: opened.seq as number, paths: opened.full ? null : (opened.changed as string[]) };
+      storage.changes = async () => pre;
+    }
+    const store = new Store(rulesFor(env), storage);
     if (op === "get") return reply(200, { doc: await store.get(auth, body.path) });
     if (op === "list") {
       return reply(200, { docs: await store.list(auth, body.collection, body.where, body.orderBy, body.limit) });

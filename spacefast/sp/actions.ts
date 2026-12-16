@@ -21,7 +21,7 @@ function requireKey(key: string): void {
  */
 export const storeOpen = query(
   { access: "anyone" },
-  async ({ db }, input: { key: string; token: string; paths: string[] }) => {
+  async ({ db }, input: { key: string; token: string; paths: string[]; list: string; since: number }) => {
     requireKey(input.key);
     const empty: { path: string; data: string }[] = [];
     if (!input.token) return { member: null, docs: empty };
@@ -47,7 +47,31 @@ export const storeOpen = query(
       }
     }
     if (!allowed) return { member: null, docs: empty };
-    return { member: { uid: uid, email: email, name: row.name }, docs: docs };
+    // A list request gets its collection in the same round trip.
+    const listed: { path: string; data: string }[] = [];
+    if (input.list !== "") {
+      const rows2 = await db.system.docs.list({ where: { parent: input.list, deleted: false }, limit: 5000 });
+      for (const r of rows2) listed.push({ path: r.path, data: r.data });
+    }
+    // A change check gets its answer in the same round trip too.
+    let seq = -1;
+    let changed: string[] = [];
+    let full = true;
+    if (input.since !== -2) {
+      const counters = await db.system.counters.list({ where: { name: "seq" }, limit: 1 });
+      const counter = counters[0];
+      seq = counter ? counter.value : 0;
+      const since = input.since;
+      if (since >= seq) full = false;
+      else if (since >= 0 && seq - since <= 200) {
+        const recent = await db.system.docs.list({ orderBy: { seq: "desc" }, limit: 500 });
+        if (recent.length < 500) {
+          full = false;
+          changed = recent.filter((r) => r.seq > since).map((r) => r.path);
+        }
+      }
+    }
+    return { member: { uid: uid, email: email, name: row.name }, docs: docs, listed: listed, seq: seq, changed: changed, full: full };
   },
 );
 
