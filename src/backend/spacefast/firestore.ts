@@ -309,13 +309,15 @@ function querySnapshot(q: Query, docs: WireDoc[]): QuerySnapshot {
 }
 
 async function fetchDoc(ref: DocumentReference): Promise<DocumentSnapshot> {
+  const since = tick;
   const raw = await fetchDocRaw(ref);
-  return docSnapshot(ref, ref.firestore._call ? raw : overlay(ref.path, raw));
+  return docSnapshot(ref, ref.firestore._call ? raw : overlay(ref.path, raw, since));
 }
 
 async function fetchQuery(q: Query): Promise<QuerySnapshot> {
+  const since = tick;
   const docs = await fetchQueryRaw(q);
-  return querySnapshot(q, q.firestore._call ? docs : overlayQuery(q, docs));
+  return querySnapshot(q, q.firestore._call ? docs : overlayQuery(q, docs, since));
 }
 
 export function getDoc(ref: DocumentReference): Promise<DocumentSnapshot> {
@@ -344,17 +346,34 @@ type Write =
 // server saves it, and every snapshot is shown with the pending batches laid
 // over the last server data. If the server refuses a batch, it is dropped and
 // the listeners go back to the server's data.
-const pending: Write[][] = [];
+// A saved batch stays in the overlay until every reader has fetched after the
+// save finished: a fetch that started earlier can still return the old data,
+// which would make a moved card jump back for a moment.
+interface PendingBatch {
+  writes: Write[];
+  /** Tick when the server confirmed the save; null while saving. */
+  savedTick: number | null;
+  savedAt: number;
+}
+const pending: PendingBatch[] = [];
+let tick = 0;
+const SETTLE_MS = 15000;
+
+function nextTick(): number {
+  tick += 1;
+  return tick;
+}
 // Latest server data seen for each document, so an update to a document that
 // a query has not returned yet (it is moving into that query) can be shown.
 const known = new Map<string, Raw | null>();
 
 async function commit(db: Firestore, writes: Write[]): Promise<void> {
   if (writes.length === 0) return;
-  const batch = writes;
+  const batch: PendingBatch = { writes, savedTick: null, savedAt: 0 };
   // Only the app's own store gets the local preview; test transports do not.
   const preview = !db._call;
   if (preview) {
+    prunePending();
     pending.push(batch);
     refreshLocal();
   }
@@ -367,13 +386,29 @@ async function commit(db: Firestore, writes: Write[]): Promise<void> {
     }
     throw err;
   }
-  if (preview) dropPending(batch);
+  if (preview) {
+    batch.savedTick = nextTick();
+    batch.savedAt = Date.now();
+  }
   notifyLocalWrite();
 }
 
-function dropPending(batch: Write[]): void {
+function dropPending(batch: PendingBatch): void {
   const i = pending.indexOf(batch);
   if (i >= 0) pending.splice(i, 1);
+}
+
+function prunePending(): void {
+  const cutoff = Date.now() - SETTLE_MS;
+  for (let i = pending.length - 1; i >= 0; i--) {
+    const b = pending[i];
+    if (b.savedTick !== null && b.savedAt < cutoff) pending.splice(i, 1);
+  }
+}
+
+/** Batches that data fetched at `since` may not include yet. */
+function batchesFor(since: number): Write[][] {
+  return pending.filter((b) => b.savedTick === null || b.savedTick > since).map((b) => b.writes);
 }
 
 type Raw = Record<string, unknown>;
@@ -419,10 +454,10 @@ function applyUpdate(base: Raw, patch: Raw): Raw {
 }
 
 /** A document's data with the pending local writes laid over it. */
-function overlay(path: string, raw: Raw | null): Raw | null {
+function overlay(path: string, raw: Raw | null, since: number): Raw | null {
   const now = Date.now();
   let cur = raw;
-  pending.forEach((batch) =>
+  batchesFor(since).forEach((batch) =>
     batch.forEach((w) => {
       if (w.path !== path) return;
       const data = resolveSentinels((w as { data?: unknown }).data, now) as Raw;
@@ -478,18 +513,19 @@ function matchesFilter(data: Raw, [f, op, v]: Filter): boolean {
 }
 
 /** Server query results with pending local writes applied, re-filtered and re-sorted. */
-function overlayQuery(q: Query, docs: WireDoc[]): WireDoc[] {
-  if (pending.length === 0) return docs;
+function overlayQuery(q: Query, docs: WireDoc[], since: number): WireDoc[] {
+  const batches = batchesFor(since);
+  if (batches.length === 0) return docs;
   const byPath = new Map<string, Raw | null>();
   docs.forEach((d) => byPath.set(d.path, d.data));
-  pending.forEach((batch) =>
+  batches.forEach((batch) =>
     batch.forEach((w) => {
       if (w.path.split('/').slice(0, -1).join('/') === q.path && !byPath.has(w.path)) byPath.set(w.path, known.get(w.path) ?? null);
     })
   );
   let rows: WireDoc[] = [];
   byPath.forEach((raw, path) => {
-    const data = overlay(path, raw);
+    const data = overlay(path, raw, since);
     if (data && q.filters.every((f) => matchesFilter(data, f))) rows.push({ path, data });
   });
   if (q.orders.length) {
@@ -655,14 +691,14 @@ export function onSnapshot(
   let lastJson = '';
 
   // Last data the server sent: undefined until the first answer.
-  let server: { raw: Raw | null } | { docs: WireDoc[] } | undefined;
+  let server: ({ raw: Raw | null } | { docs: WireDoc[] }) & { since: number } | undefined;
 
   const emit = () => {
     if (!active || server === undefined) return;
     const snap =
       'docs' in server
-        ? querySnapshot(target as Query, overlayQuery(target as Query, server.docs))
-        : docSnapshot(target as DocumentReference, overlay(target.path, server.raw));
+        ? querySnapshot(target as Query, overlayQuery(target as Query, server.docs, server.since))
+        : docSnapshot(target as DocumentReference, overlay(target.path, server.raw, server.since));
     const json =
       snap instanceof QuerySnapshot
         ? JSON.stringify(snap.docs.map((d) => [d.ref.path, d.data()]))
@@ -677,10 +713,14 @@ export function onSnapshot(
     showLocal: emit,
     deliver: async () => {
       try {
-        server =
+        const since = tick;
+        const fetched =
           target instanceof DocumentReference
-            ? { raw: await fetchDocRaw(target) }
-            : { docs: await fetchQueryRaw(target) };
+            ? { raw: await fetchDocRaw(target), since }
+            : { docs: await fetchQueryRaw(target), since };
+        // An older fetch that finishes late must not replace newer data.
+        if (server && server.since > since) return;
+        server = fetched;
         emit();
       } catch (err) {
         if (!active) return;
