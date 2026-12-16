@@ -94,6 +94,7 @@ which is what `firebase.json` deploys.
 | Rules tests + expression headroom | `npm run test:rules` (setup in [Firestore rules](#firestore-rules-required-workflow) below) |
 | Fill rules template from `.env.local` | `npm run rules:build` (part of `deploy:prod`) |
 | Deploy (owner only) | `npm run deploy:prod` |
+| Spacefast build: type check, build, rules tests (no emulator) | `npm run lint:spacefast`, `npm run build:spacefast`, `npm run test:rules:spacefast` (see [docs/spacefast-port.md](docs/spacefast-port.md)) |
 
 Before handing off any code change, `npm run lint` and `npm run build` must pass.
 GitHub Actions (`.github/workflows/checks.yml`) runs lint, build and
