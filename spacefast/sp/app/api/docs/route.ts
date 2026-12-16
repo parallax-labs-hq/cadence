@@ -1,5 +1,6 @@
 import type { RouteCtx, RouteRequest, RouteResponse } from "spacepress/server";
 import { currentMember, json } from "../../../lib/session";
+import { nextSeq } from "../../../lib/store";
 
 // The document store behind src/backend/spacefast/firestore.ts.
 // Every request is one transaction. Access for now: only signed-in team
@@ -10,23 +11,26 @@ export const access = "anyone";
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Obj = { [key: string]: Json };
 
-const PATH_RE = /^[A-Za-z0-9_\-\/]+$/;
 const MAX_WRITES = 500;
 
 function isObj(v: Json | undefined): boolean {
   return v !== null && v !== undefined && typeof v === "object" && !Array.isArray(v);
 }
 
+const BAD_CHARS = /[\x00-\x1f\\]/;
+
+// Firestore-style ids: any text without "/" or control characters
+// (emails are used as ids, e.g. whitelist/name@example.com).
 function segmentsOk(path: string): boolean {
-  return path.split("/").every((p) => p.length > 0);
+  return path.split("/").every((p) => p.length > 0 && p !== "." && p !== ".." && !BAD_CHARS.test(p));
 }
 
 function validDocPath(path: string): boolean {
-  return segmentsOk(path) && path.length > 0 && path.length <= 191 && PATH_RE.test(path) && path.split("/").length % 2 === 0;
+  return segmentsOk(path) && path.length > 0 && path.length <= 191 && path.split("/").length % 2 === 0;
 }
 
 function validCollectionPath(path: string): boolean {
-  return segmentsOk(path) && path.length > 0 && path.length <= 191 && PATH_RE.test(path) && path.split("/").length % 2 === 1;
+  return segmentsOk(path) && path.length > 0 && path.length <= 191 && path.split("/").length % 2 === 1;
 }
 
 function parentOf(path: string): string {
@@ -120,18 +124,6 @@ function matches(data: Obj, filter: Json[]): boolean {
   if (op === ">") return compare(have, want) > 0;
   if (op === ">=") return compare(have, want) >= 0;
   return false;
-}
-
-async function nextSeq(db: RouteCtx["db"]): Promise<number> {
-  const rows = await db.system.counters.list({ where: { name: "seq" }, limit: 1 });
-  const row = rows[0];
-  if (!row) {
-    await db.system.counters.create({ name: "seq", value: 1 });
-    return 1;
-  }
-  const value = row.value + 1;
-  await db.system.counters.update(row.id, { value: value });
-  return value;
 }
 
 async function currentSeq(db: RouteCtx["db"]): Promise<number> {

@@ -1,4 +1,5 @@
 import type { RouteCtx, RouteRequest, RouteResponse } from "spacepress/server";
+import { ensureAccessDocs } from "../../../lib/store";
 import { COOKIE, SESSION_DAYS, cookieToken, currentMember, isMemberEmail, json, jsonWithCookie, sha256 } from "../../../lib/session";
 
 // Sign-in for the Spacefast build (same pattern as Equity Picks): the page gets
@@ -14,6 +15,7 @@ export async function GET(request: RouteRequest, { db }: RouteCtx): Promise<Rout
   const op = request.query.get("op") || "";
   if (op === "session") {
     const member = await currentMember(request, db);
+    if (member) await ensureAccessDocs(db, member);
     return json(200, { user: member ? userJson(member) : null, clientId: process.env.CADENCE_GOOGLE_CLIENT_ID || "" });
   }
   return json(400, { error: "Unknown request." });
