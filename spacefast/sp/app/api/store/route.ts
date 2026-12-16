@@ -45,12 +45,41 @@ function cookieToken(request: Request): string {
   return "";
 }
 
-function storageFor(env: Env, key: string): Storage {
+/** Documents the rules usually read for this request, fetched up front. */
+function prefetchPaths(op: string, body: Record<string, unknown>): string[] {
+  const out = new Set<string>(["admins/{uid}", "users/{uid}"]);
+  const addBoard = (p: unknown) => {
+    if (typeof p !== "string") return;
+    const segs = p.split("/");
+    if (segs[0] === "boards" && segs[1]) {
+      out.add("boards/" + segs[1]);
+      out.add("boards/" + segs[1] + "/members/{uid}");
+    }
+  };
+  if (op === "get" && typeof body.path === "string") {
+    out.add(body.path);
+    addBoard(body.path);
+  } else if (op === "list") addBoard(body.collection);
+  else if (op === "write" && Array.isArray(body.writes)) {
+    for (const w of body.writes.slice(0, 20) as { path?: unknown }[]) {
+      if (w && typeof w.path === "string") {
+        out.add(w.path);
+        addBoard(w.path);
+      }
+    }
+  }
+  return Array.from(out);
+}
+
+function storageFor(env: Env, key: string, cache: Map<string, DocData | null> = new Map()): Storage {
   const act = async (name: string, input: Record<string, unknown>) => (await env.SPACE.action(name, { key, ...input })).data;
   return {
     async get(path) {
+      if (cache.has(path)) return cache.get(path) ?? null;
       const res = await act("storeGet", { path });
-      return res.data ? (JSON.parse(res.data) as DocData) : null;
+      const data = res.data ? (JSON.parse(res.data) as DocData) : null;
+      cache.set(path, data);
+      return data;
     },
     async list(parent) {
       const res = await act("storeList", { parent });
@@ -87,14 +116,16 @@ export async function POST(request: Request, { env }: { env: Env }): Promise<Res
   }
 
   try {
-    const session = (await env.SPACE.action("storeSession", { key, token: cookieToken(request) })).data;
-    const member = session && session.member;
+    const opened = (await env.SPACE.action("storeOpen", { key, token: cookieToken(request), paths: prefetchPaths(op, body) })).data;
+    const member = opened && opened.member;
     if (!member) return reply(401, { error: "Please sign in again.", code: "unauthenticated" });
+    const cache = new Map<string, DocData | null>();
+    for (const d of opened.docs as { path: string; data: string }[]) cache.set(d.path, d.data ? (JSON.parse(d.data) as DocData) : null);
     const auth: Auth = {
       uid: member.uid,
       token: { sub: member.uid, email: member.email, email_verified: true, name: member.name },
     };
-    const store = new Store(rulesFor(env), storageFor(env, key));
+    const store = new Store(rulesFor(env), storageFor(env, key, cache));
     if (op === "get") return reply(200, { doc: await store.get(auth, body.path) });
     if (op === "list") {
       return reply(200, { docs: await store.list(auth, body.collection, body.where, body.orderBy, body.limit) });

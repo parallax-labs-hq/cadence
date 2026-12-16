@@ -13,25 +13,43 @@ function requireKey(key: string): void {
   if (want.length < 16 || key !== want) throw new HttpError(403, "forbidden", "Not allowed.");
 }
 
-/** The signed-in member for a session cookie value, or null. */
-export const storeSession = query({ access: "anyone" }, async ({ db }, input: { key: string; token: string }) => {
-  requireKey(input.key);
-  if (!input.token) return { member: null };
-  const rows = await db.system.sessions.list({ where: { tokenHash: sha256(input.token) }, limit: 1 });
-  const row = rows[0];
-  if (!row) return { member: null };
-  if (row.expires < Date.now()) return { member: null };
-  const email = row.email;
-  // Same check as isAllowedEmail in lib/session.ts (a query gets a read-only db).
-  if (!isMemberEmail(email)) {
-    const lists = await db.system.docs.list({ where: { path: "whitelist/" + email.toLowerCase() }, limit: 1 });
-    const wl = lists[0];
-    if (!wl || wl.deleted) return { member: null };
-    const data = JSON.parse(wl.data) as { active?: boolean };
-    if (data.active !== true) return { member: null };
-  }
-  return { member: { uid: row.uid, email: email, name: row.name } };
-});
+/**
+ * Session check plus a batch of document reads in one round trip, so a store
+ * request usually needs one call before its rules run. Paths may contain
+ * {uid} and {email}, filled in from the session. Missing documents come back
+ * with data "".
+ */
+export const storeOpen = query(
+  { access: "anyone" },
+  async ({ db }, input: { key: string; token: string; paths: string[] }) => {
+    requireKey(input.key);
+    const empty: { path: string; data: string }[] = [];
+    if (!input.token) return { member: null, docs: empty };
+    const rows = await db.system.sessions.list({ where: { tokenHash: sha256(input.token) }, limit: 1 });
+    const row = rows[0];
+    if (!row) return { member: null, docs: empty };
+    if (row.expires < Date.now()) return { member: null, docs: empty };
+    const email = row.email.toLowerCase();
+    const uid = row.uid;
+    const docs: { path: string; data: string }[] = [];
+    let allowed = isMemberEmail(email);
+    const wanted = input.paths.slice(0, 40).map((p) => p.split("{uid}").join(uid).split("{email}").join(email));
+    const listPath = "whitelist/" + email;
+    if (wanted.indexOf(listPath) < 0) wanted.push(listPath);
+    for (const path of wanted) {
+      const found = await db.system.docs.list({ where: { path: path }, limit: 1 });
+      const doc = found[0];
+      const data = doc && !doc.deleted ? doc.data : "";
+      docs.push({ path: path, data: data });
+      if (path === listPath && data !== "") {
+        const parsed = JSON.parse(data) as { active?: boolean };
+        if (parsed.active === true) allowed = true;
+      }
+    }
+    if (!allowed) return { member: null, docs: empty };
+    return { member: { uid: uid, email: email, name: row.name }, docs: docs };
+  },
+);
 
 /** One document as JSON text ("" when missing). */
 export const storeGet = query({ access: "anyone" }, async ({ db }, input: { key: string; path: string }) => {
