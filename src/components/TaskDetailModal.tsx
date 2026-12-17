@@ -18,6 +18,8 @@ import {
   Trash2,
   Users,
   X,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 import {
   createSubtask,
@@ -60,6 +62,8 @@ import { PrerequisitesPanel } from './PrerequisitesPanel';
 import { checkPrereqGate } from '../lib/prerequisites';
 import { canTickSubtask, perMemberTitle } from '../lib/checklist';
 import { activeMentionQuery, extractMentionUids, insertMention, splitMentions, type MentionPerson } from '../lib/mentions';
+
+const EXPANDED_VIEW_KEY = 'cadence.taskDetail.expanded';
 
 interface TaskDetailModalProps {
   uid: string;
@@ -171,6 +175,26 @@ export function TaskDetailModal({
   onClose,
   sprints = [],
 }: TaskDetailModalProps) {
+  // Expanded view: wide multi-column layout so a whole card fits on one
+  // screen (ultrawide friendly). Choice is remembered per browser.
+  const [expanded, setExpanded] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(EXPANDED_VIEW_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleExpanded = () => {
+    setExpanded((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(EXPANDED_VIEW_KEY, next ? '1' : '0');
+      } catch {
+        // storage unavailable (private mode); keep the in-memory choice
+      }
+      return next;
+    });
+  };
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description);
   const [priority, setPriority] = useState<Priority>(task.priority);
@@ -770,7 +794,9 @@ export function TaskDetailModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="task-modal-heading"
-        className="w-full max-w-2xl max-h-[90vh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl flex flex-col overflow-hidden"
+        className={`${
+          expanded ? 'w-[min(97vw,2400px)] h-[94vh]' : 'w-full max-w-2xl max-h-[90vh]'
+        } bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl flex flex-col overflow-hidden`}
       >
         <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4 shrink-0">
           <div className="flex flex-wrap items-center gap-2.5 min-w-0">
@@ -819,6 +845,18 @@ export function TaskDetailModal({
               Task Details
             </h2>
           </div>
+          <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={toggleExpanded}
+            aria-pressed={expanded}
+            aria-label={expanded ? 'Collapse to compact view' : 'Expand to wide view'}
+            title={expanded ? 'Compact view' : 'Expanded view: see the whole card on one screen'}
+            className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md"
+          >
+            {expanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            <span>{expanded ? 'Compact' : 'Expand'}</span>
+          </button>
           <button
             type="button"
             onClick={onClose}
@@ -827,9 +865,17 @@ export function TaskDetailModal({
           >
             <X className="w-4 h-4" />
           </button>
+          </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div className="flex-1 overflow-y-auto p-6">
+        <div
+          className={
+            expanded
+              ? 'lg:columns-2 2xl:columns-3 gap-10 [&>*]:break-inside-avoid [&>*]:mb-6 [&>form>*]:break-inside-avoid'
+              : 'space-y-6'
+          }
+        >
           {errorMsg && (
             <div role="alert" className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-lg px-3.5 py-2.5">
               {errorMsg}
@@ -856,8 +902,12 @@ export function TaskDetailModal({
             onOpenTask={onOpenTask}
           />
 
-          <form id="task-edit-form" onSubmit={handleSave} className="space-y-5">
-            <div className="space-y-1.5">
+          <form
+            id="task-edit-form"
+            onSubmit={handleSave}
+            className={expanded ? 'contents' : 'space-y-5'}
+          >
+            <div className={`space-y-1.5 ${expanded ? 'mb-5' : ''}`}>
               <label htmlFor="task-title-input" className="block text-xs font-medium text-slate-600 dark:text-slate-400">
                 Title
               </label>
@@ -872,7 +922,9 @@ export function TaskDetailModal({
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div
+              className={`grid grid-cols-1 sm:grid-cols-2 gap-4 ${expanded ? 'mb-5' : 'lg:grid-cols-4'}`}
+            >
               <div className="space-y-1.5">
                 <label htmlFor="task-col-select" className="block text-xs font-medium text-slate-600 dark:text-slate-400">
                   Column
@@ -1001,7 +1053,7 @@ export function TaskDetailModal({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className={`grid grid-cols-2 gap-3 ${expanded ? 'mb-5' : ''}`}>
               <div className="space-y-1.5">
                 <label htmlFor="task-sprint-select" className="block text-xs font-medium text-slate-600 dark:text-slate-400">
                   Sprint
@@ -1046,24 +1098,24 @@ export function TaskDetailModal({
               </div>
             </div>
 
-            <div className="space-y-1.5">
+            <div className={`space-y-1.5 ${expanded ? 'mb-5' : ''}`}>
               <label htmlFor="task-desc-input" className="block text-xs font-medium text-slate-600 dark:text-slate-400">
                 Notes
               </label>
               <textarea
                 id="task-desc-input"
-                rows={4}
+                rows={expanded ? 8 : 4}
                 disabled={!canEditTasks}
                 maxLength={LIMITS.TASK_DESC_MAX}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Add implementation context, acceptance criteria, or links..."
-                className="w-full px-3.5 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:opacity-60"
+                className={`${expanded ? '[field-sizing:content] min-h-48 max-h-[70vh]' : ''} w-full px-3.5 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:opacity-60`}
               />
             </div>
 
-            {/* Timeline & Important Dates */}
-            <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
+            {/* Timeline & Important Dates (starts column 2 in the expanded view) */}
+            <div className={`${expanded ? 'mb-5 2xl:break-before-column 2xl:border-t-0 2xl:pt-0' : ''} pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3`}>
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                   Timeline &amp; Important Dates
@@ -1172,7 +1224,7 @@ export function TaskDetailModal({
             </div>
 
             {/* Files & Repo Links */}
-            <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
+            <div className={`${expanded ? 'mb-5' : ''} pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3`}>
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                   Files &amp; Repo Links
@@ -1537,10 +1589,12 @@ export function TaskDetailModal({
             )}
           </div>
 
-          {/* Task Chat Log */}
+          {/* Task Chat Log (starts column 3 in the expanded view) */}
           <div
             ref={chatSectionRef}
-            className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3"
+            className={`${
+              expanded ? '2xl:break-before-column 2xl:border-t-0 2xl:pt-0' : ''
+            } pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3`}
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -1559,7 +1613,9 @@ export function TaskDetailModal({
                 No messages on this task yet. Start the discussion below.
               </div>
             ) : (
-              <div className="max-h-56 overflow-y-auto space-y-2.5 pr-1">
+              <div
+                className={`${expanded ? 'max-h-[55vh]' : 'max-h-56'} overflow-y-auto space-y-2.5 pr-1`}
+              >
                 {taskMessages.map((msg) => {
                   const isMine = msg.senderId === uid;
                   const canDeleteMsg =
@@ -1794,6 +1850,7 @@ export function TaskDetailModal({
               </div>
             </div>
           </div>
+        </div>
         </div>
 
         {/* Footer */}
