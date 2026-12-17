@@ -30,6 +30,7 @@ const KNOWN_ASSET_LABELS: Record<string, string> = {
   gta_elcamino: 'El Camino',
   'ap-csp_server-racks': 'AP CS Principles Server Racks',
   'ap-csp_neon-city': 'AP CS Principles Neon City',
+  'ap-csp_coding-lab': 'AP CS Principles Coding Lab',
   'ap-net_world-map': 'AP Networking World Map',
   'ap-net_network-wall': 'AP Networking Network Wall',
   'ap-net_glass-racks': 'AP Networking Glass Racks',
