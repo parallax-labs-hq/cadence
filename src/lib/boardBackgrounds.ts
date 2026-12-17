@@ -21,7 +21,17 @@ const KNOWN_ASSET_LABELS: Record<string, string> = {
   bg_warm_atelier_1795211536698: 'Warm Atelier',
   bg_deep_fjord_1795211536746: 'Deep Fjord',
   bg_linen_dunes_1795211536037: 'Linen Dunes',
+  // Course backgrounds: full course names (owner, 2026-12-17).
+  'ecs_cadence_bg': 'Exploring CS Hero',
+  'ap-csp_cadence_bg': 'AP CS Principles Hero',
+  'ap-net_cadence_bg': 'AP Networking Hero',
+  'ap-sec_cadence_bg': 'AP Cybersecurity Hero',
+  'inside-pc': 'Inside the PC',
+  gta_elcamino: 'El Camino',
 };
+
+/** Words kept in capitals when a label is made from a file name. */
+const UPPERCASE_WORDS = new Set(['ap', 'csp', 'ecs', 'cs', 'net', 'sec', 'pc', 'ai', 'it']);
 
 export function formatBackgroundLabelFromFileName(fileName: string): string {
   const stem = fileName.replace(/\.[^.]+$/, '');
@@ -33,7 +43,11 @@ export function formatBackgroundLabelFromFileName(fileName: string): string {
     .replace(/^bg_/, '')
     .split(/[_-]+/)
     .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase());
+    .map((part) =>
+      UPPERCASE_WORDS.has(part.toLowerCase())
+        ? part.toUpperCase()
+        : part.charAt(0).toUpperCase() + part.slice(1).toLowerCase()
+    );
   const label = words.join(' ').trim();
   return (label || stem).slice(0, LIMITS.BOARD_BG_LABEL_MAX);
 }
