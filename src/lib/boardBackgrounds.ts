@@ -28,6 +28,14 @@ const KNOWN_ASSET_LABELS: Record<string, string> = {
   'ap-sec_cadence_bg': 'AP Cybersecurity Hero',
   'inside-pc': 'Inside the PC',
   gta_elcamino: 'El Camino',
+  'ap-csp_server-racks': 'AP CS Principles Server Racks',
+  'ap-csp_neon-city': 'AP CS Principles Neon City',
+  'ap-net_world-map': 'AP Networking World Map',
+  'ap-net_network-wall': 'AP Networking Network Wall',
+  'ap-net_glass-racks': 'AP Networking Glass Racks',
+  'ap-sec_rain-racks': 'AP Cybersecurity Rain Racks',
+  'ap-sec_lock-vault': 'AP Cybersecurity Lock Vault',
+  'pathway_three-courses': 'Pathway: All Three Courses',
 };
 
 /** Words kept in capitals when a label is made from a file name. */
