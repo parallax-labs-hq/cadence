@@ -35,6 +35,7 @@ const KNOWN_ASSET_LABELS: Record<string, string> = {
   'ap-net_glass-racks': 'AP Networking Glass Racks',
   'ap-sec_rain-racks': 'AP Cybersecurity Rain Racks',
   'ap-sec_lock-vault': 'AP Cybersecurity Lock Vault',
+  'ap-sec_soc-wall': 'AP Cybersecurity SOC Wall',
   'pathway_three-courses': 'Pathway: All Three Courses',
 };
 
