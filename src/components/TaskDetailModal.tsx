@@ -788,6 +788,26 @@ export function TaskDetailModal({
 
   const completedSubtasks = subtasks.filter((s) => s.completed).length;
 
+  // Notes: inside the form in compact view; full width under the columns in
+  // the expanded view (saved from state either way).
+  const notesField = (
+      <div className="space-y-1.5">
+        <label htmlFor="task-desc-input" className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+          Notes
+        </label>
+        <textarea
+          id="task-desc-input"
+          rows={expanded ? 3 : 4}
+          disabled={!canEditTasks}
+          maxLength={LIMITS.TASK_DESC_MAX}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="Add implementation context, acceptance criteria, or links..."
+          className={`${expanded ? '[field-sizing:content] min-h-24 max-h-[45vh]' : ''} w-full px-3.5 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:opacity-60`}
+        />
+      </div>
+  );
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50">
       <div
@@ -1098,21 +1118,7 @@ export function TaskDetailModal({
               </div>
             </div>
 
-            <div className={`space-y-1.5 ${expanded ? 'mb-5' : ''}`}>
-              <label htmlFor="task-desc-input" className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                Notes
-              </label>
-              <textarea
-                id="task-desc-input"
-                rows={expanded ? 8 : 4}
-                disabled={!canEditTasks}
-                maxLength={LIMITS.TASK_DESC_MAX}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Add implementation context, acceptance criteria, or links..."
-                className={`${expanded ? '[field-sizing:content] min-h-48 max-h-[70vh]' : ''} w-full px-3.5 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:opacity-60`}
-              />
-            </div>
+            {!expanded && notesField}
 
             {/* Timeline & Important Dates (starts column 2 in the expanded view) */}
             <div className={`${expanded ? 'mb-5 2xl:break-before-column 2xl:border-t-0 2xl:pt-0' : ''} pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3`}>
@@ -1851,6 +1857,9 @@ export function TaskDetailModal({
             </div>
           </div>
         </div>
+        {expanded && (
+          <div className="mt-6 pt-4 border-t border-slate-200 dark:border-slate-800">{notesField}</div>
+        )}
         </div>
 
         {/* Footer */}
