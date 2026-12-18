@@ -16,7 +16,7 @@ import type { DocData } from "./store";
 
 export const CLAUDE_UID = "claude";
 
-export type PingKind = "assigned" | "reviewer" | "moved" | "mention" | "notification";
+export type PingKind = "assigned" | "reviewer" | "moved" | "reviewed" | "unreviewed" | "completed" | "reopened" | "mention" | "notification";
 
 type Write = { path: string; data: DocData | null };
 
@@ -44,6 +44,10 @@ export function claudeEvents(
       if (now.reviewerId === CLAUDE_UID && (!was || was.reviewerId !== CLAUDE_UID)) out.add("reviewer");
       const mine = now.assigneeId === CLAUDE_UID || now.reviewerId === CLAUDE_UID;
       if (mine && was && was.columnId !== now.columnId) out.add("moved");
+      // Status changes on Claude's cards: a review mark tells Claude to move
+      // the card to Done; a cleared mark or reopen sends it back to work.
+      if (mine && was && Boolean(was.reviewed) !== Boolean(now.reviewed)) out.add(now.reviewed ? "reviewed" : "unreviewed");
+      if (mine && was && Boolean(was.completed) !== Boolean(now.completed)) out.add(now.completed ? "completed" : "reopened");
       if (has(now.blockedMentions, CLAUDE_UID) && !(was && has(was.blockedMentions, CLAUDE_UID))) out.add("mention");
     } else if (segs.length === 4 && segs[0] === "boards" && segs[2] === "messages") {
       if (!was && has(now.mentions, CLAUDE_UID)) out.add("mention");
