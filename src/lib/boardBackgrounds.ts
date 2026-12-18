@@ -38,6 +38,7 @@ const KNOWN_ASSET_LABELS: Record<string, string> = {
   'ap-sec_lock-vault': 'AP Cybersecurity Lock Vault',
   'ap-sec_soc-wall': 'AP Cybersecurity SOC Wall',
   'pathway_three-courses': 'Pathway: All Three Courses',
+  'cadence_card-lanes': 'Cadence Card Lanes',
 };
 
 /** Words kept in capitals when a label is made from a file name. */
