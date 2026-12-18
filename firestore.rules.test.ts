@@ -1016,7 +1016,10 @@ async function runTests() {
   });
   await assertFails(move(dbContrib, 'col_2'));
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    // Deleting a task also takes it off every list that names it (kanbanService.deleteTask).
+    // Firebase can't read a missing task within the read budget, so the app does this step.
     await deleteDoc(doc(ctx.firestore(), 'boards', 'board_1', 'tasks', 'pre_e'));
+    await updateDoc(doc(ctx.firestore(), 'boards', 'board_1', 'tasks', 'dep_1'), { prerequisiteIds: ['pre_a', 'pre_b', 'pre_c', 'pre_d'] });
   });
   // All done (complete, in the last column, or deleted): the move is allowed (10 reads: at the limit).
   await assertSucceeds(move(dbContrib, 'col_2'));

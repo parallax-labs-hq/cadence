@@ -1,5 +1,5 @@
 rules_version = '2';
-// Cadence rules build: 2026-12-16-r15 (deploy check marker; comment only, no effect on access)
+// Cadence rules build: 2026-12-18-r16 (deploy check marker; comment only, no effect on access)
 // Template: the admin-email and school-domain placeholders below are filled from .env.local
 // by `npm run rules:build` into build/firestore.rules, which is what gets deployed.
 service cloud.firestore {
@@ -326,6 +326,8 @@ service cloud.firestore {
     // after it, in order (the app keeps it in sync when columns change). A task that waits
     // on prerequisites may enter one of those columns only when each prerequisite is done:
     // marked complete, in the board's last column (the list's last entry), or deleted.
+    // On Firebase, get() of a deleted task is an error, not null, so a dangling id keeps the
+    // gate shut; the app takes a deleted task off every list that names it (r16 note).
     function isPrereqDone(boardId, id, lastColumnId) {
       let t = get(/databases/$(database)/documents/boards/$(boardId)/tasks/$(id));
       return t == null || t.data.completed == true || t.data.columnId == lastColumnId;

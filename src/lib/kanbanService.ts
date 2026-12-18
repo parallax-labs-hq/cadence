@@ -2597,7 +2597,34 @@ export async function deleteTask(boardId: string, taskId: string, taskTitle?: st
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
+  await removeDeletedPrerequisite(boardId, taskId);
   void logActivity(boardId, 'deleted', { id: taskId, title: taskTitle });
+}
+
+/**
+ * Takes a deleted task off every "blocked by" list that named it. Firestore rules can't
+ * read a missing task within their read budget, so a dangling id would keep the gate shut
+ * for contributors on the school (Firebase) copy. Best effort: only Board Managers may edit
+ * prerequisite lists, so for anyone else this quietly does nothing and a manager's next
+ * save of that list drops the id (PrerequisitesPanel keeps only tasks that still exist).
+ */
+async function removeDeletedPrerequisite(boardId: string, deletedId: string): Promise<void> {
+  try {
+    const snaps = await getDocs(
+      query(collection(db, 'boards', boardId, 'tasks'), where('prerequisiteIds', 'array-contains', deletedId))
+    );
+    await Promise.all(
+      snaps.docs.map((d) => {
+        const ids = (d.data().prerequisiteIds as string[] | undefined) ?? [];
+        return updateDoc(d.ref, {
+          prerequisiteIds: ids.filter((id) => id !== deletedId),
+          updatedAt: serverTimestamp(),
+        }).catch((error) => console.warn('Cadence: could not unlink a deleted prerequisite', d.id, error));
+      })
+    );
+  } catch (error) {
+    console.warn('Cadence: could not look for tasks blocked by a deleted task', error);
+  }
 }
 
 export async function createSubtask(
