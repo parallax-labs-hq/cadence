@@ -23,6 +23,8 @@ interface KanbanColumnProps {
   messageCounts: Record<string, number>;
   subtasksByTask?: Record<string, Subtask[]>;
   taskZoom?: number;
+  /** Width classes for the column (default 320 px). */
+  widthClassName?: string;
   draggedTaskId: string | null;
   dropTarget: { columnId: string; index: number } | null;
   isReviewBlockedDrop?: boolean;
@@ -98,6 +100,7 @@ export function KanbanColumn({
   messageCounts,
   subtasksByTask,
   taskZoom = 1,
+  widthClassName = 'w-[320px] shrink-0',
   draggedTaskId,
   dropTarget,
   isReviewBlockedDrop: isReviewOnlyBlockedDrop = false,
@@ -188,7 +191,7 @@ export function KanbanColumn({
           dropTarget && dropTarget.columnId === column.id ? dropTarget.index : tasks.length;
         onDropOnColumn(e, column.id, targetIndex);
       }}
-      className={`cadence-kanban-column w-[320px] shrink-0 flex flex-col max-h-full border rounded-xl transition-all duration-150 ${
+      className={`cadence-kanban-column ${widthClassName} flex flex-col max-h-full border rounded-xl transition-all duration-150 ${
         presetStyles
           ? presetStyles.bg
           : customRgb

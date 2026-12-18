@@ -8,6 +8,8 @@ import {
   Bell,
   CalendarDays,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Columns3,
   Copy,
   Image as ImageIcon,
@@ -161,9 +163,26 @@ const PENDING_ACCESS_STORAGE_KEY = 'cadence_pending_access';
 const PENDING_JOIN_STORAGE_KEY = 'cadence_pending_join';
 const BOARD_ZOOM_STORAGE_KEY = 'cadence_board_zoom';
 const BOARD_ZOOM_MIN = 50;
-const BOARD_ZOOM_MAX = 120;
+const BOARD_ZOOM_MAX = 160;
 const BOARD_ZOOM_STEP = 10;
 const SIDEBAR_COLLAPSED_STORAGE_KEY = 'cadence_sidebar_collapsed';
+const COLUMN_WIDTH_STORAGE_KEY = 'cadence_column_width';
+const PHONE_ONE_COLUMN_STORAGE_KEY = 'cadence_phone_one_column';
+
+// Column widths for big monitors and projectors. "fill" shares the screen.
+const COLUMN_WIDTHS = [
+  { key: 'normal', label: 'Normal columns', cls: 'w-[320px] shrink-0' },
+  { key: 'wide', label: 'Wide columns', cls: 'w-[420px] shrink-0' },
+  { key: 'wider', label: 'Extra wide columns', cls: 'w-[540px] shrink-0' },
+  { key: 'fill', label: 'Fill the screen', cls: 'flex-1 min-w-[280px]' },
+] as const;
+type ColumnWidthKey = (typeof COLUMN_WIDTHS)[number]['key'];
+
+function loadStoredColumnWidth(): ColumnWidthKey {
+  if (typeof window === 'undefined') return 'normal';
+  const raw = window.localStorage.getItem(COLUMN_WIDTH_STORAGE_KEY);
+  return COLUMN_WIDTHS.some((w) => w.key === raw) ? (raw as ColumnWidthKey) : 'normal';
+}
 
 function loadStoredBoardZoom(): number {
   if (typeof window === 'undefined') return 100;
@@ -305,6 +324,11 @@ function WorkspaceApp() {
   // Filters, search & view mode
   const [viewMode, setViewMode] = useState<'board' | 'calendar'>('board');
   const [boardZoom, setBoardZoom] = useState<number>(() => loadStoredBoardZoom());
+  const [columnWidth, setColumnWidth] = useState<ColumnWidthKey>(() => loadStoredColumnWidth());
+  const [phoneOneColumn, setPhoneOneColumn] = useState<boolean>(
+    () => typeof window !== 'undefined' && window.localStorage.getItem(PHONE_ONE_COLUMN_STORAGE_KEY) === 'true'
+  );
+  const [phoneColumnIndex, setPhoneColumnIndex] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [priorityFilter, setPriorityFilter] = useState<'all' | Priority>('all');
   const [hideCompleted, setHideCompleted] = useState(false);
@@ -429,6 +453,14 @@ function WorkspaceApp() {
   useEffect(() => {
     window.localStorage.setItem(BOARD_ZOOM_STORAGE_KEY, String(boardZoom));
   }, [boardZoom]);
+
+  useEffect(() => {
+    window.localStorage.setItem(COLUMN_WIDTH_STORAGE_KEY, columnWidth);
+  }, [columnWidth]);
+
+  useEffect(() => {
+    window.localStorage.setItem(PHONE_ONE_COLUMN_STORAGE_KEY, String(phoneOneColumn));
+  }, [phoneOneColumn]);
 
   useEffect(() => {
     window.localStorage.setItem(
@@ -1920,6 +1952,35 @@ function WorkspaceApp() {
                           </div>
                         )}
 
+                        {viewMode === 'board' && (
+                          <div className="sm:hidden space-y-2">
+                            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                              Columns
+                            </div>
+                            <div
+                              role="group"
+                              aria-label="How columns show on this phone"
+                              className="grid grid-cols-2 gap-1 p-1 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
+                            >
+                              {([false, true] as const).map((one) => (
+                                <button
+                                  key={String(one)}
+                                  type="button"
+                                  aria-pressed={phoneOneColumn === one}
+                                  onClick={() => setPhoneOneColumn(one)}
+                                  className={`px-2 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                                    phoneOneColumn === one
+                                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
+                                      : 'text-slate-600 dark:text-slate-400'
+                                  }`}
+                                >
+                                  {one ? 'One at a time' : 'Scroll sideways'}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
                         <div className="space-y-2">
                           <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
                             Priority
@@ -2092,6 +2153,22 @@ function WorkspaceApp() {
               </div>
 
               {viewMode === 'board' && (
+                <select
+                  value={columnWidth}
+                  onChange={(e) => setColumnWidth(e.target.value as ColumnWidthKey)}
+                  aria-label="Column width"
+                  title="Column width (for big screens and projectors)"
+                  className="hidden sm:block py-1.5 pl-2 pr-6 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-800 dark:text-slate-200"
+                >
+                  {COLUMN_WIDTHS.map((w) => (
+                    <option key={w.key} value={w.key}>
+                      {w.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {viewMode === 'board' && (
                 <div
                   role="group"
                   aria-label="Board task zoom"
@@ -2232,8 +2309,51 @@ function WorkspaceApp() {
               }
             />
           ) : (
-            <div className="h-full flex items-start gap-4 min-w-max">
-              {columns.map((col) => {
+            <>
+            {phoneOneColumn && columns.length > 0 && (() => {
+              const idx = Math.min(phoneColumnIndex, columns.length - 1);
+              return (
+                <div className="sm:hidden flex items-center justify-between gap-2 mb-3 h-9 px-1 rounded-lg bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setPhoneColumnIndex(Math.max(0, idx - 1))}
+                    disabled={idx === 0}
+                    aria-label="Previous column"
+                    className="p-1.5 text-slate-700 dark:text-slate-300 disabled:opacity-30 rounded-md"
+                  >
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
+                  <div className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
+                    {columns[idx].title}{' '}
+                    <span className="font-mono text-slate-500 dark:text-slate-400">
+                      {idx + 1}/{columns.length}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPhoneColumnIndex(Math.min(columns.length - 1, idx + 1))}
+                    disabled={idx >= columns.length - 1}
+                    aria-label="Next column"
+                    className="p-1.5 text-slate-700 dark:text-slate-300 disabled:opacity-30 rounded-md"
+                  >
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+                </div>
+              );
+            })()}
+            <div
+              className={`flex items-start gap-4 ${
+                columnWidth === 'fill' ? 'w-full' : 'min-w-max'
+              } ${phoneOneColumn ? 'max-sm:min-w-0 max-sm:w-full max-sm:h-[calc(100%-3rem)] sm:h-full' : 'h-full'}`}
+            >
+              {columns.map((col, colIndex) => {
+                const baseWidth = COLUMN_WIDTHS.find((w) => w.key === columnWidth)?.cls ?? 'w-[320px] shrink-0';
+                const shownOnPhone = colIndex === Math.min(phoneColumnIndex, columns.length - 1);
+                const widthClassName = phoneOneColumn
+                  ? shownOnPhone
+                    ? `${baseWidth} max-sm:w-full max-sm:min-w-0 max-sm:flex-1`
+                    : `${baseWidth} max-sm:hidden`
+                  : baseWidth;
                 const colTasks = filteredTasks
                   .filter((t) => t.columnId === col.id)
                   .sort((a, b) => a.position - b.position);
@@ -2251,6 +2371,7 @@ function WorkspaceApp() {
                     messageCounts={messageCounts}
                     subtasksByTask={subtasksByTask}
                     taskZoom={boardZoom / 100}
+                    widthClassName={widthClassName}
                     draggedTaskId={draggedTask?.id ?? null}
                     dropTarget={dropTarget}
                     isReviewBlockedDrop={Boolean(
@@ -2286,7 +2407,7 @@ function WorkspaceApp() {
               })}
 
               {effectivePermissions.canManageColumns && (
-                <div className="w-[280px] shrink-0">
+                <div className={`w-[280px] shrink-0 ${phoneOneColumn ? 'max-sm:hidden' : ''}`}>
                   {addingColumn ? (
                     <form
                       onSubmit={handleCreateColumn}
@@ -2340,6 +2461,7 @@ function WorkspaceApp() {
                 </div>
               )}
             </div>
+            </>
           )}
         </main>
         )}
