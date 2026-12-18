@@ -2,8 +2,10 @@
 // Claude member (uid "claude"), the store route posts a short comment on one
 // GitHub pull request that Claude's session watches. That wakes Claude right
 // away instead of at the next hourly check. The comment names only the kind
-// of event and the change number, never card titles or text, because the
-// repository is public; Claude reads the details from Cadence itself.
+// of event, the change number and the document paths it touched (opaque
+// ids such as boards/brd_x/tasks/tsk_y), never card titles or text, because
+// the repository is public. The paths let Claude open the right card at once
+// instead of searching for it; Claude reads the details from Cadence itself.
 //
 // Settings (Space secrets), both needed or nothing is sent:
 //   CADENCE_PING_GITHUB_TOKEN  fine-grained token, this repo only,
@@ -26,7 +28,8 @@ function has(list: unknown, uid: string): boolean {
 export function claudeEvents(
   actorUid: string,
   writes: Write[],
-  before: (path: string) => DocData | null | undefined
+  before: (path: string) => DocData | null | undefined,
+  outPaths?: Set<string>
 ): PingKind[] {
   if (actorUid === CLAUDE_UID) return [];
   const out = new Set<PingKind>();
@@ -35,6 +38,7 @@ export function claudeEvents(
     const now = w.data;
     if (!now) continue;
     const was = before(w.path) || null;
+    const n = out.size;
     if (segs.length === 4 && segs[0] === "boards" && segs[2] === "tasks") {
       if (now.assigneeId === CLAUDE_UID && (!was || was.assigneeId !== CLAUDE_UID)) out.add("assigned");
       if (now.reviewerId === CLAUDE_UID && (!was || was.reviewerId !== CLAUDE_UID)) out.add("reviewer");
@@ -46,6 +50,7 @@ export function claudeEvents(
     } else if (segs.length === 4 && segs[0] === "users" && segs[1] === CLAUDE_UID && segs[2] === "notifications") {
       if (!was) out.add("notification");
     }
+    if (outPaths && out.size > n) outPaths.add(w.path);
   }
   return Array.from(out);
 }
@@ -56,11 +61,18 @@ export function parseTarget(target: string): { owner: string; repo: string; numb
   return m ? { owner: m[1], repo: m[2], number: Number(m[3]) } : null;
 }
 
+/** The comment text: kinds, change number, then at most 5 document paths. */
+export function pingText(kinds: PingKind[], seq: number, paths: string[] = []): string {
+  const shown = paths.slice(0, 5).join(" ");
+  return `Cadence ping: ${kinds.join(", ")} (change ${seq}).` + (shown ? ` ${shown}` : "");
+}
+
 /** Posts the ping comment. Never throws; a failed ping must not fail the user's write. */
 export async function sendClaudePing(
   env: Record<string, unknown>,
   kinds: PingKind[],
-  seq: number
+  seq: number,
+  paths: string[] = []
 ): Promise<boolean> {
   const token = String(env.CADENCE_PING_GITHUB_TOKEN || "");
   const target = parseTarget(String(env.CADENCE_PING_TARGET || ""));
@@ -77,7 +89,7 @@ export async function sendClaudePing(
           "user-agent": "cadence-claude-ping",
           "x-github-api-version": "2022-11-28",
         },
-        body: JSON.stringify({ body: `Cadence ping: ${kinds.join(", ")} (change ${seq}).` }),
+        body: JSON.stringify({ body: pingText(kinds, seq, paths) }),
         signal: AbortSignal.timeout(4000),
       }
     );

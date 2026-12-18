@@ -1,6 +1,6 @@
 // Checks which writes wake Claude (engine/claude-ping.ts). Run: npm run test:rules:spacefast
 import assert from "node:assert/strict";
-import { claudeEvents, parseTarget } from "../engine/claude-ping";
+import { claudeEvents, parseTarget, pingText } from "../engine/claude-ping";
 
 const T = "boards/brd_a/tasks/tsk_a";
 const none = () => null;
@@ -18,3 +18,11 @@ assert.deepEqual(claudeEvents("milo", [{ path: T, data: null }], was({ assigneeI
 assert.deepEqual(parseTarget("parallax-labs-hq/cadence#16"), { owner: "parallax-labs-hq", repo: "cadence", number: 16 });
 assert.equal(parseTarget("cadence#16"), null);
 console.log("claude-ping: 11 checks passed");
+
+{
+  const paths = new Set<string>();
+  claudeEvents("milo", [{ path: T, data: { assigneeId: "claude", columnId: "c1" } }, { path: "boards/brd_a/tasks/other", data: { assigneeId: "milo" } }], none, paths);
+  assert.deepEqual(Array.from(paths), [T]);
+  assert.equal(pingText(["assigned"], 7, [T]), `Cadence ping: assigned (change 7). ${T}`);
+  assert.equal(pingText(["moved"], 8), "Cadence ping: moved (change 8).");
+}

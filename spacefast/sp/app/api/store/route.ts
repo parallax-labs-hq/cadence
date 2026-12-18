@@ -194,17 +194,19 @@ export async function POST(request: Request, { env }: { env: Env }): Promise<Res
     }
     if (op === "write") {
       // Note anything aimed at the Claude member, to wake Claude right away.
-      const ping: { kinds: PingKind[]; seq: number } = { kinds: [], seq: 0 };
+      const ping: { kinds: PingKind[]; seq: number; paths: string[] } = { kinds: [], seq: 0, paths: [] };
       const commitOnce = storage.commit;
       storage.commit = async (writes) => {
-        const kinds = claudeEvents(member.uid, writes, (p) => cache.get(p));
+        const paths = new Set<string>();
+        const kinds = claudeEvents(member.uid, writes, (p) => cache.get(p), paths);
         const seq = await commitOnce(writes);
         ping.kinds = kinds;
         ping.seq = seq;
+        ping.paths = Array.from(paths);
         return seq;
       };
       await store.write(auth, body.writes);
-      if (ping.kinds.length > 0) await sendClaudePing(env, ping.kinds, ping.seq);
+      if (ping.kinds.length > 0) await sendClaudePing(env, ping.kinds, ping.seq, ping.paths);
       return reply(200, { ok: true });
     }
     if (op === "changes") {
