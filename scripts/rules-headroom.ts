@@ -12,7 +12,9 @@ import fs from 'node:fs';
 import { doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { renderRules } from './rules-template.mjs';
 
-const base = renderRules(fs.readFileSync(process.env.RULES || 'firestore.rules', 'utf8'), { adminEmail: 'teacher@school.example', domain: 'school.example' });
+const base = renderRules(fs.readFileSync(process.env.RULES || 'firestore.rules', 'utf8'), { adminEmail: 'teacher@school.example', domain: 'school.example' })
+  // A Windows checkout can turn line endings into CRLF; the splices below expect LF.
+  .replace(/\r\n/g, '\n');
 const C = { uid: 'creator_a', email: 'creator@example.com' };
 const CO = { uid: 'contrib_c', email: 'contrib@example.com' };
 const M = { uid: 'manager_m', email: 'manager@example.com' };
