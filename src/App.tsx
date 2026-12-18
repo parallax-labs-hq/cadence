@@ -1750,15 +1750,17 @@ function WorkspaceApp() {
 
         {/* Workspace Filter & Telemetry Bar */}
         {workspacePage !== 'admin' && activeBoard && (
-          <div className="px-4 sm:px-6 py-3 border-b border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/40 flex flex-wrap items-center justify-between gap-3 shrink-0">
-            <div className="flex flex-wrap items-center gap-3 flex-1 min-w-0">
-              <div className="relative w-full sm:w-64">
+          <div className="relative px-3 sm:px-6 py-2 sm:py-3 border-b border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/40 flex items-center justify-between gap-2 sm:gap-3 shrink-0 sm:flex-wrap">
+            {/* Phones: one row (search, Filters, view icons). Sprint, zoom and
+                telemetry move into the Filters sheet below sm. */}
+            <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0 sm:flex-wrap">
+              <div className="relative flex-1 min-w-0 sm:flex-none sm:w-64">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search tasks or tags..."
+                  placeholder="Search tasks..."
                   aria-label="Search tasks or tags"
                   className="w-full pl-8 pr-8 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
@@ -1787,24 +1789,30 @@ function WorkspaceApp() {
                 };
 
                 return (
-                  <div ref={filtersMenuRef} className="relative flex items-center gap-1.5 shrink-0">
+                  <div ref={filtersMenuRef} className="sm:relative flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
                       aria-expanded={filtersOpen}
                       aria-haspopup="dialog"
                       onClick={() => setFiltersOpen((prev) => !prev)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                      aria-label={`Filters and view options${activeFilterCount > 0 ? `, ${activeFilterCount} active` : ''}`}
+                      className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
                         activeFilterCount > 0 || filtersOpen
                           ? 'bg-blue-50 dark:bg-blue-950/50 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300'
                           : 'bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100'
                       }`}
                     >
                       <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-                      <span>
+                      <span className="hidden sm:inline">
                         Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
                       </span>
+                      {activeFilterCount > 0 && (
+                        <span className="sm:hidden min-w-4 h-4 px-1 rounded-full bg-blue-600 text-white text-[10px] font-semibold leading-4 text-center">
+                          {activeFilterCount}
+                        </span>
+                      )}
                       <ChevronDown
-                        className={`w-3.5 h-3.5 shrink-0 transition-transform ${
+                        className={`hidden sm:block w-3.5 h-3.5 shrink-0 transition-transform ${
                           filtersOpen ? 'rotate-180' : ''
                         }`}
                       />
@@ -1816,7 +1824,7 @@ function WorkspaceApp() {
                         onClick={resetAllFilters}
                         aria-label="Clear active filters"
                         title="Reset all filters"
-                        className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-md transition-colors shrink-0"
+                        className="hidden sm:block p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-md transition-colors shrink-0"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -1826,8 +1834,92 @@ function WorkspaceApp() {
                       <div
                         role="dialog"
                         aria-label="Task filters"
-                        className="absolute left-0 top-full mt-2 w-72 sm:w-80 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-30 p-4 space-y-4"
+                        className="absolute left-3 right-3 sm:right-auto sm:left-0 top-full mt-1 sm:mt-2 sm:w-80 max-h-[70vh] overflow-y-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-30 p-4 space-y-4"
                       >
+                        {/* Phone-only: controls that live in the bar on wider screens. */}
+                        <div className="sm:hidden space-y-2">
+                          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                            Sprint
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <select
+                              value={sprintFilter}
+                              onChange={(e) => setSprintFilter(e.target.value)}
+                              aria-label="Show tasks from sprint"
+                              className="flex-1 min-w-0 py-1.5 pl-2 pr-6 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-800 dark:text-slate-200"
+                            >
+                              <option value="all">All sprints</option>
+                              <option value="backlog">Backlog</option>
+                              {sprints.map((s) => (
+                                <option key={s.id} value={s.id}>
+                                  {s.name}
+                                  {s.status === 'active' ? ' (active)' : s.status === 'closed' ? ' (closed)' : ''}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setFiltersOpen(false);
+                                setSprintsOpen(true);
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800 rounded-lg whitespace-nowrap"
+                            >
+                              <Target className="w-3.5 h-3.5" />
+                              Plan
+                            </button>
+                          </div>
+                          {selectedSprint && (() => {
+                            const p = sprintProgress(selectedSprint.id, tasks);
+                            return (
+                              <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                                {p.done}/{p.total} pts{selectedSprint.endDate ? ` · ends ${selectedSprint.endDate}` : ''}
+                              </div>
+                            );
+                          })()}
+                        </div>
+
+                        {viewMode === 'board' && (
+                          <div className="sm:hidden space-y-2">
+                            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                              Task size
+                            </div>
+                            <div
+                              role="group"
+                              aria-label="Board task zoom"
+                              className="flex items-center justify-between gap-1 p-1 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setBoardZoom((z) => Math.max(BOARD_ZOOM_MIN, z - BOARD_ZOOM_STEP))}
+                                disabled={boardZoom <= BOARD_ZOOM_MIN}
+                                aria-label="Zoom out tasks"
+                                className="p-1.5 text-slate-600 dark:text-slate-400 disabled:opacity-40 rounded-md"
+                              >
+                                <ZoomOut className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setBoardZoom(100)}
+                                disabled={boardZoom === 100}
+                                aria-label={`Task zoom ${boardZoom} percent. Tap to reset to 100 percent`}
+                                className="px-2 py-1 text-xs font-mono tabular-nums text-slate-700 dark:text-slate-300 rounded-md"
+                              >
+                                {boardZoom}%
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setBoardZoom((z) => Math.min(BOARD_ZOOM_MAX, z + BOARD_ZOOM_STEP))}
+                                disabled={boardZoom >= BOARD_ZOOM_MAX}
+                                aria-label="Zoom in tasks"
+                                className="p-1.5 text-slate-600 dark:text-slate-400 disabled:opacity-40 rounded-md"
+                              >
+                                <ZoomIn className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
                         <div className="space-y-2">
                           <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
                             Priority
@@ -1922,8 +2014,8 @@ function WorkspaceApp() {
               })()}
             </div>
 
-            <div className="flex items-center gap-3 shrink-0">
-              <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+              <div className="hidden sm:flex items-center gap-1.5 shrink-0">
                 <select
                   value={sprintFilter}
                   onChange={(e) => setSprintFilter(e.target.value)}
@@ -1971,6 +2063,8 @@ function WorkspaceApp() {
                   type="button"
                   onClick={() => setViewMode('board')}
                   aria-pressed={viewMode === 'board'}
+                  aria-label="Board view"
+                  title="Board view"
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                     viewMode === 'board'
                       ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100'
@@ -1978,12 +2072,14 @@ function WorkspaceApp() {
                   }`}
                 >
                   <Columns3 className="w-3.5 h-3.5" />
-                  <span>Board</span>
+                  <span className="hidden sm:inline">Board</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setViewMode('calendar')}
                   aria-pressed={viewMode === 'calendar'}
+                  aria-label="Calendar view"
+                  title="Calendar view"
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                     viewMode === 'calendar'
                       ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100'
@@ -1991,7 +2087,7 @@ function WorkspaceApp() {
                   }`}
                 >
                   <CalendarDays className="w-3.5 h-3.5" />
-                  <span>Calendar</span>
+                  <span className="hidden sm:inline">Calendar</span>
                 </button>
               </div>
 
@@ -1999,7 +2095,7 @@ function WorkspaceApp() {
                 <div
                   role="group"
                   aria-label="Board task zoom"
-                  className="flex items-center gap-0.5 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shrink-0"
+                  className="hidden sm:flex items-center gap-0.5 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shrink-0"
                 >
                   <button
                     type="button"
