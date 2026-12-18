@@ -247,7 +247,18 @@ export function SignInView({
           </div>
         </div>
       </main>
-      {docsOpen && <DocsModal onClose={() => setDocsOpen(false)} />}
+      {import.meta.env.VITE_BACKEND === 'spacefast' && (
+        <footer className="px-6 lg:px-10 py-4 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-5 gap-y-1">
+          <span>Cadence · Parallax Labs</span>
+          <a href="https://parallax-labs.org/cadence/" className="hover:text-slate-900 dark:hover:text-slate-100 underline-offset-2 hover:underline">
+            About Cadence
+          </a>
+          <a href="https://parallax-labs.org/privacy/" className="hover:text-slate-900 dark:hover:text-slate-100 underline-offset-2 hover:underline">
+            Privacy policy
+          </a>
+        </footer>
+      )}
+      {docsOpen &&<DocsModal onClose={() => setDocsOpen(false)} />}
     </div>
   );
 }
