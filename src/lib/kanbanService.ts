@@ -709,6 +709,43 @@ export function subscribeAllBoardsTasks(
   };
 }
 
+// Columns of every board the user can see, keyed by board id (for the board
+// list's "my work" badges). A board the user loses access to drops out.
+export function subscribeAllBoardsColumns(
+  boards: Board[],
+  onData: (columnsByBoard: Map<string, Column[]>) => void
+): Unsubscribe {
+  if (boards.length === 0) {
+    onData(new Map());
+    return () => {};
+  }
+  const byBoard = new Map<string, Column[]>();
+  const emit = () => onData(new Map(byBoard));
+  const unsubs = boards.map((board) => {
+    const path = `boards/${board.id}/columns`;
+    return onSnapshot(
+      collection(db, 'boards', board.id, 'columns'),
+      (snapshot) => {
+        const items = snapshot.docs.map((d) => d.data() as Column);
+        items.sort((a, b) => a.position - b.position);
+        byBoard.set(board.id, items);
+        emit();
+      },
+      (error) => {
+        if (error instanceof Error && error.message.includes('permission')) {
+          byBoard.delete(board.id);
+          emit();
+          return;
+        }
+        handleFirestoreError(error, OperationType.LIST, path);
+      }
+    );
+  });
+  return () => {
+    unsubs.forEach((u) => u());
+  };
+}
+
 export function subscribeSubtasks(
   boardId: string,
   taskId: string,

@@ -70,6 +70,7 @@ import {
   isGateListStale,
 } from './lib/prerequisites';
 import { sprintProgress } from './lib/sprints';
+import { buildMyWork } from './lib/myWork';
 import {
   SORT_FIELDS,
   describeSort,
@@ -117,6 +118,7 @@ import {
   subscribeAccessibleBoards,
   subscribeAllBoardsMessages,
   subscribeAllBoardsTasks,
+  subscribeAllBoardsColumns,
   subscribeBoardBackgrounds,
   subscribeBoardMembers,
   subscribeBoardMessages,
@@ -321,6 +323,7 @@ function WorkspaceApp() {
   const [allMessages, setAllMessages] = useState<TaskMessage[]>([]);
   const [checklistNotes, setChecklistNotes] = useState<UserNotification[]>([]);
   const [allTasks, setAllTasks] = useState<Task[]>([]);
+  const [allColumns, setAllColumns] = useState<Map<string, Column[]>>(() => new Map());
   const [boardBackgrounds, setBoardBackgrounds] = useState<BoardBackground[]>([]);
 
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -779,13 +782,16 @@ function WorkspaceApp() {
     if (!user || !workspaceReady) {
       setAllMessages([]);
       setAllTasks([]);
+      setAllColumns(new Map());
       return;
     }
     const unsubAllMessages = subscribeAllBoardsMessages(boards, setAllMessages);
     const unsubAllTasks = subscribeAllBoardsTasks(boards, setAllTasks);
+    const unsubAllColumns = subscribeAllBoardsColumns(boards, setAllColumns);
     return () => {
       unsubAllMessages();
       unsubAllTasks();
+      unsubAllColumns();
     };
   }, [user, workspaceReady, boards]);
 
@@ -1066,6 +1072,12 @@ function WorkspaceApp() {
     );
     return buildBlockedAlerts(allTasks, boardMap, { uid: user.uid, isAdmin, managedBoardIds: managed, now: clockNow });
   }, [allTasks, boardMap, boards, myBoardRoles, user, isAdmin, clockNow]);
+
+  // Board list badges: my open cards per board (assigned, or Review as reviewer).
+  const myWorkByBoard = useMemo(
+    () => (user ? buildMyWork(allTasks, allColumns, user.uid) : new Map()),
+    [allTasks, allColumns, user]
+  );
 
   // My tasks whose prerequisites are all done ("unlocked"), shown in the Blocked tab.
   const unlockedItems = useMemo(() => {
@@ -1560,6 +1572,7 @@ function WorkspaceApp() {
       <Sidebar
         uid={user.uid}
         boards={orderedBoards}
+        myWorkByBoard={myWorkByBoard}
         activeBoardId={activeBoardId}
         profile={profile}
         userEmail={user.email}

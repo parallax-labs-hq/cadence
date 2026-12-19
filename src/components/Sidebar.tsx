@@ -18,12 +18,14 @@ import {
   X,
 } from 'lucide-react';
 import type { Board, ThemeMode, UserProfile } from '../types/kanban';
+import { describeMyWork, type MyWork } from '../lib/myWork';
 
 type BoardSectionKey = 'mine' | 'shared' | 'archived';
 
 interface SidebarProps {
   uid: string;
   boards: Board[];
+  myWorkByBoard?: Map<string, MyWork>;
   activeBoardId: string | null;
   profile: UserProfile | null;
   userEmail: string | null;
@@ -65,6 +67,7 @@ function mergeSectionOrder(
 export function Sidebar({
   uid,
   boards,
+  myWorkByBoard,
   activeBoardId,
   profile,
   userEmail,
@@ -87,6 +90,7 @@ export function Sidebar({
   onSignOut,
 }: SidebarProps) {
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const [openWorkBoardId, setOpenWorkBoardId] = useState<string | null>(null);
   const [dragState, setDragState] = useState<{
     boardId: string;
     section: BoardSectionKey;
@@ -274,6 +278,38 @@ export function Sidebar({
           <RowIcon className="w-3 h-3 shrink-0" />
           <span className="truncate">{board.title}</span>
         </button>
+
+        {(() => {
+          const work = myWorkByBoard?.get(board.id);
+          if (!work) return null;
+          const breakdown = describeMyWork(work);
+          const open = openWorkBoardId === board.id;
+          return (
+            <>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setOpenWorkBoardId(open ? null : board.id);
+                }}
+                title={`Yours here: ${breakdown}`}
+                aria-label={`${work.total} of your cards on ${board.title}: ${breakdown}`}
+                aria-expanded={open}
+                className="shrink-0 mr-1 min-w-[1.125rem] h-[1.125rem] px-1 rounded-full bg-blue-600 text-white text-[10px] font-semibold leading-[1.125rem] text-center tabular-nums hover:bg-blue-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+              >
+                {work.total > 99 ? '99+' : work.total}
+              </button>
+              {open && (
+                <div
+                  role="note"
+                  className="absolute left-6 right-1 top-full mt-0.5 z-20 px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-md text-[10px] text-slate-700 dark:text-slate-200"
+                >
+                  {breakdown}
+                </div>
+              )}
+            </>
+          );
+        })()}
 
         {canReorder && (
           <div className="flex lg:hidden lg:group-hover:flex lg:group-focus-within:flex items-center gap-0.5 pr-1 shrink-0">
