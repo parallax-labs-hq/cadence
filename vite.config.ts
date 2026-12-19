@@ -21,6 +21,16 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      // The Parallax copy (VITE_BACKEND=spacefast) is titled "Parallax
+      // Workspace"; the school Firebase copy keeps "Kanban Workspace".
+      {
+        name: 'parallax-title',
+        transformIndexHtml(html: string): string {
+          return process.env.VITE_BACKEND === 'spacefast'
+            ? html.replaceAll('Cadence — Kanban Workspace', 'Cadence — Parallax Workspace')
+            : html;
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
