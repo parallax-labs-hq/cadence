@@ -8,7 +8,7 @@
 
 import { Rules, Store, StoreError, type Auth, type DocData, type Storage } from "../../../../engine/store";
 import { RULES_TEMPLATE } from "../../../../engine/rules-source";
-import { claudeEvents, sendClaudePing, type PingKind } from "../../../../engine/claude-ping";
+import { claudeEvents, cardMessages, claudeTask, sendClaudePing, type PingKind } from "../../../../engine/claude-ping";
 
 type Env = Record<string, unknown> & {
   SPACE: { action: (name: string, input: unknown) => Promise<{ data: any }> };
@@ -199,6 +199,18 @@ export async function POST(request: Request, { env }: { env: Env }): Promise<Res
       storage.commit = async (writes) => {
         const paths = new Set<string>();
         const kinds = claudeEvents(member.uid, writes, (p) => cache.get(p), paths);
+        // Chat on a card Claude is assigned to or reviews wakes Claude even
+        // without an @mention.
+        for (const m of cardMessages(member.uid, writes, (p) => cache.get(p))) {
+          try {
+            if (claudeTask(await storage.get(m.taskPath))) {
+              if (!kinds.includes("message")) kinds.push("message");
+              paths.add(m.taskPath);
+            }
+          } catch (err) {
+            console.warn("Cadence: could not check a card for a chat ping", err);
+          }
+        }
         const seq = await commitOnce(writes);
         ping.kinds = kinds;
         ping.seq = seq;

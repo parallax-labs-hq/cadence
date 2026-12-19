@@ -16,7 +16,7 @@ import type { DocData } from "./store";
 
 export const CLAUDE_UID = "claude";
 
-export type PingKind = "assigned" | "reviewer" | "moved" | "reviewed" | "unreviewed" | "completed" | "reopened" | "mention" | "notification";
+export type PingKind = "assigned" | "reviewer" | "moved" | "reviewed" | "unreviewed" | "completed" | "reopened" | "mention" | "message" | "notification";
 
 type Write = { path: string; data: DocData | null };
 
@@ -57,6 +57,35 @@ export function claudeEvents(
     if (outPaths && out.size > n) outPaths.add(w.path);
   }
   return Array.from(out);
+}
+
+/**
+ * New card chat messages that carry no Claude mention, paired with the task
+ * they belong to. The caller reads each task and calls claudeTaskMessage, so
+ * any chat on a card Claude is assigned to or reviews wakes Claude too.
+ */
+export function cardMessages(
+  actorUid: string,
+  writes: Write[],
+  before: (path: string) => DocData | null | undefined
+): { path: string; taskPath: string }[] {
+  if (actorUid === CLAUDE_UID) return [];
+  const out: { path: string; taskPath: string }[] = [];
+  for (const w of writes) {
+    const segs = w.path.split("/");
+    const now = w.data;
+    if (!now || segs.length !== 4 || segs[0] !== "boards" || segs[2] !== "messages") continue;
+    if (before(w.path) || has(now.mentions, CLAUDE_UID)) continue;
+    const taskId = now.taskId;
+    if (typeof taskId !== "string" || !/^[A-Za-z0-9_-]+$/.test(taskId)) continue;
+    out.push({ path: w.path, taskPath: `boards/${segs[1]}/tasks/${taskId}` });
+  }
+  return out;
+}
+
+/** Whether a task document is Claude's (assignee or reviewer). */
+export function claudeTask(task: DocData | null | undefined): boolean {
+  return !!task && (task.assigneeId === CLAUDE_UID || task.reviewerId === CLAUDE_UID);
 }
 
 /** Parses "owner/repo#123". */

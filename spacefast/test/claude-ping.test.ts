@@ -1,6 +1,6 @@
 // Checks which writes wake Claude (engine/claude-ping.ts). Run: npm run test:rules:spacefast
 import assert from "node:assert/strict";
-import { claudeEvents, parseTarget, pingText } from "../engine/claude-ping";
+import { cardMessages, claudeEvents, claudeTask, parseTarget, pingText } from "../engine/claude-ping";
 
 const T = "boards/brd_a/tasks/tsk_a";
 const none = () => null;
@@ -28,4 +28,19 @@ console.log("claude-ping: 11 checks passed");
   assert.deepEqual(Array.from(paths), [T]);
   assert.equal(pingText(["assigned"], 7, [T]), `Cadence ping: assigned (change 7). ${T}`);
   assert.equal(pingText(["moved"], 8), "Cadence ping: moved (change 8).");
+}
+
+{
+  const M = "boards/brd_a/messages/msg_a";
+  assert.deepEqual(cardMessages("milo", [{ path: M, data: { taskId: "tsk_a", text: "hi" } }], none), [{ path: M, taskPath: T }]);
+  assert.deepEqual(cardMessages("milo", [{ path: M, data: { taskId: "tsk_a", mentions: ["claude"] } }], none), []);
+  assert.deepEqual(cardMessages("milo", [{ path: M, data: { text: "board chat" } }], none), []);
+  assert.deepEqual(cardMessages("milo", [{ path: M, data: { taskId: "tsk_a" } }], was({ taskId: "tsk_a" })), []);
+  assert.deepEqual(cardMessages("claude", [{ path: M, data: { taskId: "tsk_a" } }], none), []);
+  assert.deepEqual(cardMessages("milo", [{ path: M, data: { taskId: "../x" } }], none), []);
+  assert.equal(claudeTask({ assigneeId: "claude" }), true);
+  assert.equal(claudeTask({ assigneeId: "milo", reviewerId: "claude" }), true);
+  assert.equal(claudeTask({ assigneeId: "milo" }), false);
+  assert.equal(claudeTask(null), false);
+  console.log("claude-ping: card chat checks passed");
 }
