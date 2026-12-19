@@ -19,6 +19,7 @@ import {
   Menu,
   MoreHorizontal,
   History,
+  Inbox,
   Target,
   MessageSquare,
   PanelLeftOpen,
@@ -39,6 +40,7 @@ import { KanbanColumn } from './components/KanbanColumn';
 import {
   BlockStatsModal,
   ActivityModal,
+  MyWorkModal,
   AdminPage,
   AllChatsModal,
   BoardBackgroundModal,
@@ -71,6 +73,7 @@ import {
 } from './lib/prerequisites';
 import { sprintProgress } from './lib/sprints';
 import { buildMyWork } from './lib/myWork';
+import { DIGEST_GAP_MS, loadLastSeen, saveLastSeen } from './lib/workViews';
 import {
   SORT_FIELDS,
   describeSort,
@@ -377,6 +380,9 @@ function WorkspaceApp() {
   // 'all' | 'backlog' | a sprint id
   const [sprintFilter, setSprintFilter] = useState<string>('all');
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  // "My work" page / "Since you were away" digest (one modal, two tabs).
+  const [myWorkState, setMyWorkState] = useState<{ tab: 'work' | 'digest'; since: number | null } | null>(null);
+  const digestCheckedRef = useRef(false);
   const [notificationsTab, setNotificationsTab] = useState<'alerts' | 'mentions' | 'blocked'>('alerts');
   const [myBoardRoles, setMyBoardRoles] = useState<Record<string, BoardRole>>({});
   // Re-evaluated every minute so blocked cards escalate while the app is open.
@@ -1079,6 +1085,38 @@ function WorkspaceApp() {
     [allTasks, allColumns, user]
   );
 
+  const myWorkTotal = useMemo(() => {
+    let total = 0;
+    for (const w of myWorkByBoard.values()) total += w.total;
+    return total;
+  }, [myWorkByBoard]);
+
+  // Digest: when you come back after a long gap, show what changed. The app
+  // records "last here" every minute while open.
+  useEffect(() => {
+    if (!user || digestCheckedRef.current || allColumns.size === 0) return;
+    digestCheckedRef.current = true;
+    const uid = user.uid;
+    const last = loadLastSeen(uid);
+    const timer = window.setTimeout(() => {
+      if (last !== null && Date.now() - last > DIGEST_GAP_MS) setMyWorkState({ tab: 'digest', since: last });
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [user, allColumns]);
+  useEffect(() => {
+    if (!user) return;
+    const uid = user.uid;
+    // First mark comes after the digest check above has read the old value.
+    const first = window.setTimeout(() => saveLastSeen(uid), 5000);
+    const every = window.setInterval(() => {
+      if (document.visibilityState === 'visible') saveLastSeen(uid);
+    }, 60000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(every);
+    };
+  }, [user]);
+
   // My tasks whose prerequisites are all done ("unlocked"), shown in the Blocked tab.
   const unlockedItems = useMemo(() => {
     if (!user) return [];
@@ -1655,6 +1693,20 @@ function WorkspaceApp() {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setMyWorkState({ tab: 'work', since: loadLastSeen(user.uid) })}
+              aria-label={`My work${myWorkTotal > 0 ? `, ${myWorkTotal} open` : ''}`}
+              title="My work: everything on you across all boards, and what changed while you were away"
+              className={`inline-flex items-center gap-1 p-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+                myWorkTotal > 0
+                  ? 'bg-blue-50 dark:bg-blue-950/50 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300'
+                  : 'text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Inbox className="w-4 h-4 shrink-0" />
+              {myWorkTotal > 0 && <span>{myWorkTotal}</span>}
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -2709,6 +2761,23 @@ function WorkspaceApp() {
 
       {blockStatsOpen && activeBoard && (
         <BlockStatsModal board={activeBoard} onClose={() => setBlockStatsOpen(false)} />
+      )}
+
+      {myWorkState && (
+        <MyWorkModal
+          uid={user.uid}
+          tasks={allTasks}
+          messages={allMessages}
+          boards={boardMap}
+          columnsByBoard={allColumns}
+          initialTab={myWorkState.tab}
+          digestSince={myWorkState.since}
+          onOpenTask={(boardId, taskId, focusChat) => {
+            setMyWorkState(null);
+            void handleOpenTaskFromNotification(boardId, taskId, focusChat);
+          }}
+          onClose={() => setMyWorkState(null)}
+        />
       )}
 
       {activityOpen && activeBoard && (

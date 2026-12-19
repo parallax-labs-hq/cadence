@@ -33,6 +33,7 @@ export const ColumnSettingsModal = lazyNamed(() => import('./ColumnSettingsModal
 export const CreateTaskModal = lazyNamed(() => import('./CreateTaskModal'), 'CreateTaskModal');
 export const DocsModal = lazyNamed(() => import('./DocsModal'), 'DocsModal');
 export const JoinBoardModal = lazyNamed(() => import('./JoinBoardModal'), 'JoinBoardModal');
+export const MyWorkModal = lazyNamed(() => import('./MyWorkModal'), 'MyWorkModal');
 export const NotificationsModal = lazyNamed(() => import('./NotificationsModal'), 'NotificationsModal');
 export const ShareBoardModal = lazyNamed(() => import('./ShareBoardModal'), 'ShareBoardModal');
 export const SprintsModal = lazyNamed(() => import('./SprintsModal'), 'SprintsModal');
