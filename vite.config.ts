@@ -21,13 +21,13 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
-      // The Parallax copy (VITE_BACKEND=spacefast) is titled "Parallax
+      // The Parallax copy (VITE_BACKEND=spacefast) is titled "Parallax Labs
       // Workspace"; the school Firebase copy keeps "Kanban Workspace".
       {
         name: 'parallax-title',
         transformIndexHtml(html: string): string {
           return process.env.VITE_BACKEND === 'spacefast'
-            ? html.replaceAll('Cadence — Kanban Workspace', 'Cadence — Parallax Workspace')
+            ? html.replaceAll('Cadence — Kanban Workspace', 'Cadence — Parallax Labs Workspace')
             : html;
         },
       },
