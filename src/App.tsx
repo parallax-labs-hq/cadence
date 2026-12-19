@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import {
+  ArrowDown,
   ArrowRight,
+  ArrowUp,
+  ArrowUpDown,
   AlertOctagon,
   BarChart3,
   AtSign,
@@ -67,6 +70,17 @@ import {
   isGateListStale,
 } from './lib/prerequisites';
 import { sprintProgress } from './lib/sprints';
+import {
+  SORT_FIELDS,
+  describeSort,
+  flipSortDir,
+  loadColumnSort,
+  moveSortRule,
+  saveColumnSort,
+  sortColumnTasks,
+  toggleSortField,
+  type SortRule,
+} from './lib/columnSort';
 import { resolveSafeBoardBackgroundUrl } from './lib/boardBackgrounds';
 import { auth } from './lib/firebase';
 import {
@@ -334,6 +348,8 @@ function WorkspaceApp() {
   const [hideCompleted, setHideCompleted] = useState(false);
   const [myTasksOnly, setMyTasksOnly] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  // "Sort by" rules for the columns (Filters menu); empty = manual drag order.
+  const [columnSort, setColumnSort] = useState<SortRule[]>([]);
   const filtersMenuRef = useRef<HTMLDivElement | null>(null);
 
   // Modals & UI drawers
@@ -983,6 +999,14 @@ function WorkspaceApp() {
     return counts;
   }, [boardMessages]);
 
+  useEffect(() => {
+    setColumnSort(loadColumnSort(activeBoardId));
+  }, [activeBoardId]);
+  const updateColumnSort = (next: SortRule[]) => {
+    setColumnSort(next);
+    saveColumnSort(activeBoardId, next);
+  };
+
   const filteredTasks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return tasks.filter((t) => {
@@ -1259,6 +1283,14 @@ function WorkspaceApp() {
     const taskToMove = draggedTask;
     setDraggedTask(null);
     setDropTarget(null);
+
+    // While a sort is on, the sort decides the order inside a column: a drop
+    // in the same column changes nothing, and a card moved to another column
+    // goes to the end of that column's drag order.
+    if (columnSort.length > 0) {
+      if (taskToMove.columnId === targetColumnId) return;
+      insertIndex = Number.MAX_SAFE_INTEGER;
+    }
 
     const targetColumn = columns.find((c) => c.id === targetColumnId);
     if (
@@ -1862,6 +1894,30 @@ function WorkspaceApp() {
                       </button>
                     )}
 
+                    {columnSort.length > 0 && viewMode === 'board' && (
+                      <span className="inline-flex items-center gap-1 pl-2 pr-1 py-1 text-[11px] font-medium rounded-lg border border-violet-200 dark:border-violet-800 bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 shrink-0 max-w-[14rem]">
+                        <button
+                          type="button"
+                          onClick={() => setFiltersOpen(true)}
+                          title={`Columns sorted by ${describeSort(columnSort)}. Dragging within a column is off while sorted.`}
+                          aria-label={`Columns sorted by ${describeSort(columnSort)}. Open sort options`}
+                          className="inline-flex items-center gap-1 min-w-0"
+                        >
+                          <ArrowUpDown className="w-3.5 h-3.5 shrink-0" />
+                          <span className="hidden sm:inline truncate">Sorted by {describeSort(columnSort)}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateColumnSort([])}
+                          aria-label="Turn off sorting and go back to drag order"
+                          title="Back to drag order"
+                          className="p-0.5 rounded hover:bg-violet-100 dark:hover:bg-violet-900/50"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    )}
+
                     {filtersOpen && (
                       <div
                         role="dialog"
@@ -2050,6 +2106,94 @@ function WorkspaceApp() {
                             </label>
                           </div>
                         </div>
+
+                        {viewMode === 'board' && (
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                                Sort columns by
+                              </div>
+                              {columnSort.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => updateColumnSort([])}
+                                  className="text-[11px] font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
+                                >
+                                  Drag order
+                                </button>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                              {columnSort.length === 0
+                                ? 'Off: cards stay in the order you drag them. The first field you turn on is the main sort; each next one breaks ties.'
+                                : 'Top field sorts first; the ones below break ties. Dragging within a column is off while sorted.'}
+                            </div>
+                            <ul className="space-y-1" aria-label="Sort fields">
+                              {[
+                                ...columnSort.map((r) => r.field),
+                                ...SORT_FIELDS.map((f) => f.field).filter((f) => !columnSort.some((r) => r.field === f)),
+                              ].map((field) => {
+                                const info = SORT_FIELDS.find((f) => f.field === field)!;
+                                const index = columnSort.findIndex((r) => r.field === field);
+                                const rule = index >= 0 ? columnSort[index] : null;
+                                return (
+                                  <li
+                                    key={field}
+                                    className={`flex items-center gap-1.5 p-1.5 rounded-lg border ${
+                                      rule
+                                        ? 'border-violet-200 dark:border-violet-800 bg-violet-50/60 dark:bg-violet-950/30'
+                                        : 'border-slate-200 dark:border-slate-800'
+                                    }`}
+                                  >
+                                    <label className="flex items-center gap-2 flex-1 min-w-0 cursor-pointer">
+                                      <input
+                                        type="checkbox"
+                                        checked={Boolean(rule)}
+                                        onChange={() => updateColumnSort(toggleSortField(columnSort, field))}
+                                        className="rounded border-slate-300 text-violet-600 focus:ring-violet-600"
+                                      />
+                                      <span className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
+                                        {rule ? `${index + 1}. ` : ''}
+                                        {info.label}
+                                      </span>
+                                    </label>
+                                    {rule && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          onClick={() => updateColumnSort(flipSortDir(columnSort, field))}
+                                          title="Flip direction"
+                                          aria-label={`${info.label}: ${info.dirLabels[rule.dir]}. Flip direction`}
+                                          className="px-1.5 py-0.5 text-[10px] font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 whitespace-nowrap"
+                                        >
+                                          {info.dirLabels[rule.dir]}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={index === 0}
+                                          onClick={() => updateColumnSort(moveSortRule(columnSort, field, -1))}
+                                          aria-label={`Move ${info.label} up`}
+                                          className="p-1 rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 disabled:opacity-30"
+                                        >
+                                          <ArrowUp className="w-3.5 h-3.5" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={index === columnSort.length - 1}
+                                          onClick={() => updateColumnSort(moveSortRule(columnSort, field, 1))}
+                                          aria-label={`Move ${info.label} down`}
+                                          className="p-1 rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 disabled:opacity-30"
+                                        >
+                                          <ArrowDown className="w-3.5 h-3.5" />
+                                        </button>
+                                      </>
+                                    )}
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </div>
+                        )}
 
                         <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
                           <button
@@ -2354,9 +2498,11 @@ function WorkspaceApp() {
                     ? `${baseWidth} max-sm:w-full max-sm:min-w-0 max-sm:flex-1`
                     : `${baseWidth} max-sm:hidden`
                   : baseWidth;
-                const colTasks = filteredTasks
-                  .filter((t) => t.columnId === col.id)
-                  .sort((a, b) => a.position - b.position);
+                const colTasks = sortColumnTasks(
+                  filteredTasks.filter((t) => t.columnId === col.id),
+                  columnSort,
+                  assigneeNameMap
+                );
 
                 return (
                   <KanbanColumn
