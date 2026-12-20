@@ -411,6 +411,8 @@ export interface Board {
   animationIntensity?: BoardAnimationIntensity;
   /** Turn the animation off on devices that can't keep up (default on). */
   animationAutoOff?: boolean;
+  /** Animation color ('#rrggbb'); '' or missing = each person's Primary Accent. */
+  animationColor?: string;
   customRoles?: BoardCustomRole[];
   /**
    * Prerequisite gate: tasks with unfinished prerequisites can't move into this

@@ -1011,6 +1011,10 @@ async function runTests() {
   await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1'), anim('neon', 'heavy')));
   await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1'), anim('packets', 'medium')));
   await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1'), anim('snow', 'light')));
+  await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1'), { ...anim('fog', 'light'), animationColor: '#ff01ff' }));
+  await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1'), { ...anim('fog', 'light'), animationColor: '' }));
+  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1'), { ...anim('fog', 'light'), animationColor: 'red' }));
+  await assertFails(updateDoc(doc(dbContrib, 'boards', 'board_1'), { animationColor: '#00c0ff', updatedAt: serverTimestamp() }));
   await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1'), anim('fog', 'max')));
   await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1'), { ...anim('fog', 'light'), animationAutoOff: 'yes' }));
   await assertFails(updateDoc(doc(dbManager, 'boards', 'board_archived'), anim('fog', 'light')));

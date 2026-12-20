@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Clapperboard, Moon, Palette, RotateCcw, Sparkles, Sun, Type, X } from 'lucide-react';
 import {
   areFontsDefault,
@@ -45,6 +45,8 @@ interface ThemeSettingsModalProps {
   animationPausedHere?: boolean;
   animationLowPowerReason?: string | null;
   onResumeAnimationHere?: () => void;
+  /** The viewer's Primary Accent, used when the board has no animation color. */
+  primaryAccent?: string;
   onClose: () => void;
 }
 
@@ -106,6 +108,7 @@ export function ThemeSettingsModal({
   animationPausedHere = false,
   animationLowPowerReason = null,
   onResumeAnimationHere,
+  primaryAccent = '#2563eb',
   onClose,
 }: ThemeSettingsModalProps) {
   const [activeTab, setActiveTab] = useState<'colors' | 'fonts' | 'effects' | 'animation'>('colors');
@@ -115,7 +118,20 @@ export function ThemeSettingsModal({
 
   useEffect(() => {
     if (!animSaving) setAnimDraft(boardAnimation);
-  }, [boardAnimation?.effect, boardAnimation?.intensity, boardAnimation?.autoOff]);
+  }, [boardAnimation?.effect, boardAnimation?.intensity, boardAnimation?.autoOff, boardAnimation?.color]);
+
+  // The color picker fires on every drag step, so save once it settles.
+  const colorSaveTimer = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (colorSaveTimer.current) window.clearTimeout(colorSaveTimer.current);
+  }, []);
+  const pickAnimationColor = (color: string) => {
+    if (!animDraft || !canEditBoardAnimation) return;
+    const next = { ...animDraft, color };
+    setAnimDraft(next);
+    if (colorSaveTimer.current) window.clearTimeout(colorSaveTimer.current);
+    colorSaveTimer.current = window.setTimeout(() => void saveAnimation(next), 450);
+  };
 
   const saveAnimation = async (next: BoardAnimationSettings) => {
     if (!canEditBoardAnimation || !onChangeBoardAnimation) return;
@@ -496,8 +512,8 @@ export function ThemeSettingsModal({
                   Board animation{boardTitle ? ` for ${boardTitle}` : ''}
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Saved on this board, so everyone who opens it sees it. The color follows each
-                  person&rsquo;s Primary Accent. Shows in Board view.
+                  Saved on this board, so everyone who opens it sees it, color included. Shows in
+                  Board view.
                 </p>
               </div>
 
@@ -631,6 +647,42 @@ export function ThemeSettingsModal({
                         </span>
                       </span>
                     </label>
+                  </div>
+
+                  <div className={`flex flex-wrap items-center gap-3 ${animDraft.effect === 'none' ? 'opacity-50' : ''}`}>
+                    <div>
+                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">Color</div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {animDraft.color
+                          ? 'Everyone sees this color on this board.'
+                          : 'Not set: follows each person\u2019s Primary Accent.'}
+                      </div>
+                    </div>
+                    <input
+                      type="color"
+                      value={animDraft.color || primaryAccent}
+                      disabled={!canEditBoardAnimation || animDraft.effect === 'none'}
+                      onChange={(e) => pickAnimationColor(e.target.value)}
+                      aria-label="Animation color for this board"
+                      className="w-8 h-8 rounded-md border border-slate-300 dark:border-slate-700 bg-transparent cursor-pointer p-0.5 disabled:cursor-not-allowed"
+                    />
+                    <span className="text-xs font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                      {animDraft.color || primaryAccent}
+                    </span>
+                    {animDraft.color && (
+                      <button
+                        type="button"
+                        disabled={!canEditBoardAnimation || animSaving}
+                        onClick={() => {
+                          if (colorSaveTimer.current) window.clearTimeout(colorSaveTimer.current);
+                          void saveAnimation({ ...animDraft, color: '' });
+                        }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md transition-colors whitespace-nowrap"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Use Primary Accent</span>
+                      </button>
+                    )}
                   </div>
 
                   {animDraft.effect !== 'none' && animDraft.autoOff && (animationPausedHere || animationLowPowerReason) && (

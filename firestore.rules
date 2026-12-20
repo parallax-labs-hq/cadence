@@ -637,6 +637,7 @@ service cloud.firestore {
         && (!('animationEffect' in data) || data.animationEffect in ['none', 'fog', 'rain', 'neon', 'packets'])
         && (!('animationIntensity' in data) || data.animationIntensity in ['light', 'medium', 'heavy'])
         && (!('animationAutoOff' in data) || data.animationAutoOff is bool)
+        && (!('animationColor' in data) || (data.animationColor is string && data.animationColor.matches('^(#[0-9a-fA-F]{6})?$')))
         && (!('customRoles' in data) || isValidBoardCustomRoles(data.customRoles))
         && (!('prereqGateColumnId' in data) || isValidOptionalId(data.prereqGateColumnId))
         && (!('prereqGatedColumnIds' in data) || (data.prereqGatedColumnIds is list && data.prereqGatedColumnIds.size() <= 50))
@@ -1287,7 +1288,7 @@ service cloud.firestore {
       allow create: if canUserCreateBoards()
         && isValidId(boardId)
         && incoming().keys().hasAll(['id', 'ownerId', 'title', 'description', 'status', 'createdAt', 'updatedAt'])
-        && incoming().keys().hasOnly(['id', 'ownerId', 'ownerDisplayName', 'title', 'description', 'status', 'backgroundImageUrl', 'surfaceOpacityEnabled', 'surfaceOpacity', 'animationEffect', 'animationIntensity', 'animationAutoOff', 'customRoles', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['id', 'ownerId', 'ownerDisplayName', 'title', 'description', 'status', 'backgroundImageUrl', 'surfaceOpacityEnabled', 'surfaceOpacity', 'animationEffect', 'animationIntensity', 'animationAutoOff', 'animationColor', 'customRoles', 'createdAt', 'updatedAt'])
         && isValidBoard(incoming(), boardId)
         && incoming().ownerId == request.auth.uid
         && incoming().status == 'active'
@@ -1316,7 +1317,7 @@ service cloud.firestore {
           // Board background and animation: Board Managers as well as the owner (r15, r17).
           (
             existing().status == 'active'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['backgroundImageUrl', 'surfaceOpacityEnabled', 'surfaceOpacity', 'animationEffect', 'animationIntensity', 'animationAutoOff', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['backgroundImageUrl', 'surfaceOpacityEnabled', 'surfaceOpacity', 'animationEffect', 'animationIntensity', 'animationAutoOff', 'animationColor', 'updatedAt'])
             && isBoardManagerRole(boardId)
           ) ||
           (
@@ -1324,8 +1325,8 @@ service cloud.firestore {
             && existing().ownerId == request.auth.uid
             && (
               (incoming().status == 'archived' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
-              (incoming().status == existing().status && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'backgroundImageUrl', 'surfaceOpacityEnabled', 'surfaceOpacity', 'animationEffect', 'animationIntensity', 'animationAutoOff', 'updatedAt'])) ||
-              (incoming().status == existing().status && incoming().diff(existing()).affectedKeys().hasOnly(['backgroundImageUrl', 'surfaceOpacityEnabled', 'surfaceOpacity', 'animationEffect', 'animationIntensity', 'animationAutoOff', 'updatedAt'])) ||
+              (incoming().status == existing().status && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'backgroundImageUrl', 'surfaceOpacityEnabled', 'surfaceOpacity', 'animationEffect', 'animationIntensity', 'animationAutoOff', 'animationColor', 'updatedAt'])) ||
+              (incoming().status == existing().status && incoming().diff(existing()).affectedKeys().hasOnly(['backgroundImageUrl', 'surfaceOpacityEnabled', 'surfaceOpacity', 'animationEffect', 'animationIntensity', 'animationAutoOff', 'animationColor', 'updatedAt'])) ||
               (incoming().status == existing().status && incoming().diff(existing()).affectedKeys().hasOnly(['customRoles', 'updatedAt'])) ||
               (incoming().status == existing().status && incoming().diff(existing()).affectedKeys().hasOnly(['ownerDisplayName', 'updatedAt']))
             )

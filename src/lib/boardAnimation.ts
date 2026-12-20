@@ -46,6 +46,8 @@ export interface BoardAnimationSettings {
   effect: BoardAnimationEffect;
   intensity: BoardAnimationIntensity;
   autoOff: boolean;
+  /** '#rrggbb', or '' to follow each person's Primary Accent. */
+  color: string;
 }
 
 export function getBoardAnimation(board: Board | null | undefined): BoardAnimationSettings {
@@ -59,6 +61,10 @@ export function getBoardAnimation(board: Board | null | undefined): BoardAnimati
         ? board.animationIntensity
         : 'medium',
     autoOff: board?.animationAutoOff !== false,
+    color:
+      typeof board?.animationColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(board.animationColor)
+        ? board.animationColor
+        : '',
   };
 }
 

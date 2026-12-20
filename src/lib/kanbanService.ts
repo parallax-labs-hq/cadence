@@ -1459,6 +1459,9 @@ export async function cloneBoard(
   if (typeof sourceBoard.animationAutoOff === 'boolean') {
     boardPayload.animationAutoOff = sourceBoard.animationAutoOff;
   }
+  if (typeof sourceBoard.animationColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(sourceBoard.animationColor)) {
+    boardPayload.animationColor = sourceBoard.animationColor;
+  }
   if (Array.isArray(sourceBoard.customRoles) && sourceBoard.customRoles.length > 0) {
     boardPayload.customRoles = sourceBoard.customRoles
       .slice(0, LIMITS.BOARD_CUSTOM_ROLES_MAX)
@@ -1720,6 +1723,7 @@ export async function updateBoardAnimation(
     animationEffect: BoardAnimationEffect;
     animationIntensity: BoardAnimationIntensity;
     animationAutoOff: boolean;
+    animationColor: string;
   }
 ): Promise<void> {
   assertValidId(boardId, 'boardId');
@@ -1735,6 +1739,7 @@ export async function updateBoardAnimation(
       animationEffect: effect,
       animationIntensity: intensity,
       animationAutoOff: Boolean(animation.animationAutoOff),
+      animationColor: /^#[0-9a-fA-F]{6}$/.test(animation.animationColor) ? animation.animationColor.toLowerCase() : '',
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

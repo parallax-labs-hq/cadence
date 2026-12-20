@@ -1207,6 +1207,7 @@ function WorkspaceApp() {
       animationEffect: next.effect,
       animationIntensity: next.intensity,
       animationAutoOff: next.autoOff,
+      animationColor: next.color,
     });
   };
 
@@ -1541,6 +1542,7 @@ function WorkspaceApp() {
       onChangeBoardAnimation={handleChangeBoardAnimation}
       animationPausedHere={animationPausedHere}
       animationLowPowerReason={lowPowerReason()}
+      primaryAccent={palettes[theme].accent}
       onResumeAnimationHere={handleResumeAnimationHere}
       onClose={() => setThemeSettingsOpen(false)}
     />
@@ -2514,7 +2516,7 @@ function WorkspaceApp() {
           <BoardAnimationLayer
             effect={canvasAnimation}
             targetRef={boardCanvasRef}
-            color={palettes[theme].accent}
+            color={boardAnimation.color || palettes[theme].accent}
             intensity={boardAnimation.intensity}
             watchSpeed={boardAnimation.autoOff}
             onTooSlow={() => {
@@ -2529,7 +2531,7 @@ function WorkspaceApp() {
             neonActive
               ? ({
                   ...boardCanvasStyle,
-                  '--anim-accent': palettes[theme].accent,
+                  '--anim-accent': boardAnimation.color || palettes[theme].accent,
                   '--neon-strength': boardAnimation.intensity === 'light' ? 0.55 : boardAnimation.intensity === 'heavy' ? 1.2 : 0.85,
                 } as CSSProperties)
               : boardCanvasStyle
