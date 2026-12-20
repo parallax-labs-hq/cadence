@@ -142,7 +142,16 @@ import {
   updateUserBoardOrder,
   updateUserEffect,
   updateUserTheme,
+  updateBoardAnimation,
 } from './lib/kanbanService';
+import { BoardFogLayer } from './components/BoardFogLayer';
+import {
+  getBoardAnimation,
+  isAnimationPausedHere,
+  lowPowerReason,
+  setAnimationPausedHere,
+  type BoardAnimationSettings,
+} from './lib/boardAnimation';
 import {
   CODE_REGEX,
   hasAssignPermission,
@@ -357,6 +366,8 @@ function WorkspaceApp() {
   // "Sort by" rules for the columns (Filters menu); empty = manual drag order.
   const [columnSort, setColumnSort] = useState<SortRule[]>([]);
   const filtersMenuRef = useRef<HTMLDivElement | null>(null);
+  const boardCanvasRef = useRef<HTMLElement | null>(null);
+  const [animationPausedHere, setAnimationPausedHereState] = useState<boolean>(() => isAnimationPausedHere());
 
   // Modals & UI drawers
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -951,6 +962,13 @@ function WorkspaceApp() {
     return Boolean(mine && mine.canView && mine.role === 'manager');
   }, [activeBoard, user, isAdmin, members]);
 
+  const canEditBoardAnimation = Boolean(
+    activeBoard &&
+      user &&
+      activeBoard.status === 'active' &&
+      (isAdmin || activeBoard.ownerId === user.uid || canManagerChangeBackground)
+  );
+
   // Assignee dropdown options (Creator + Members + current Admin)
   const assigneeOptions = useMemo(() => {
     if (!activeBoard) return [];
@@ -1181,6 +1199,20 @@ function WorkspaceApp() {
     if (user) {
       await updateUserEffect(user.uid, next);
     }
+  };
+
+  const handleChangeBoardAnimation = async (next: BoardAnimationSettings) => {
+    if (!activeBoard) return;
+    await updateBoardAnimation(activeBoard.id, {
+      animationEffect: next.effect,
+      animationIntensity: next.intensity,
+      animationAutoOff: next.autoOff,
+    });
+  };
+
+  const handleResumeAnimationHere = () => {
+    setAnimationPausedHere(false);
+    setAnimationPausedHereState(false);
   };
 
   const handleChangeFonts = (next: FontPreferences) => {
@@ -1503,6 +1535,13 @@ function WorkspaceApp() {
       onSwitchTheme={(nextMode) => {
         void handleSetTheme(nextMode);
       }}
+      boardTitle={activeBoard?.title ?? null}
+      boardAnimation={activeBoard ? getBoardAnimation(activeBoard) : null}
+      canEditBoardAnimation={canEditBoardAnimation}
+      onChangeBoardAnimation={handleChangeBoardAnimation}
+      animationPausedHere={animationPausedHere}
+      animationLowPowerReason={lowPowerReason()}
+      onResumeAnimationHere={handleResumeAnimationHere}
       onClose={() => setThemeSettingsOpen(false)}
     />
   ) : null;
@@ -1596,6 +1635,14 @@ function WorkspaceApp() {
     typeof activeBoard?.surfaceOpacity === 'number'
       ? Math.max(0, Math.min(100, activeBoard.surfaceOpacity))
       : 80;
+
+  const boardAnimation = getBoardAnimation(activeBoard);
+  const fogActive =
+    workspacePage !== 'admin' &&
+    Boolean(activeBoard) &&
+    viewMode === 'board' &&
+    boardAnimation.effect === 'fog' &&
+    !(boardAnimation.autoOff && (animationPausedHere || lowPowerReason() !== null));
 
   const boardCanvasStyle: CSSProperties | undefined =
     workspacePage !== 'admin' && activeBoard && viewMode === 'board' && (safeBoardBackgroundUrl || boardOpacityActive)
@@ -2457,9 +2504,23 @@ function WorkspaceApp() {
             onBackToWorkspace={() => setWorkspacePage('workspace')}
           />
         ) : (
+        <>
+        {fogActive && (
+          <BoardFogLayer
+            targetRef={boardCanvasRef}
+            color={palettes[theme].accent}
+            intensity={boardAnimation.intensity}
+            watchSpeed={boardAnimation.autoOff}
+            onTooSlow={() => {
+              setAnimationPausedHere(true);
+              setAnimationPausedHereState(true);
+            }}
+          />
+        )}
         <main
+          ref={boardCanvasRef}
           style={boardCanvasStyle}
-          className={`cadence-board-canvas flex-1 p-4 sm:p-6 ${
+          className={`cadence-board-canvas flex-1 p-4 sm:p-6 ${fogActive ? 'cadence-fog-on' : ''} ${
             activeBoard && viewMode === 'calendar'
               ? 'overflow-hidden flex flex-col'
               : 'overflow-x-auto overflow-y-hidden'
@@ -2675,6 +2736,7 @@ function WorkspaceApp() {
             </>
           )}
         </main>
+        </>
         )}
       </div>
 

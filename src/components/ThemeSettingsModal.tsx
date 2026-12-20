@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { Moon, Palette, RotateCcw, Sparkles, Sun, Type, X } from 'lucide-react';
+import { Clapperboard, Moon, Palette, RotateCcw, Sparkles, Sun, Type, X } from 'lucide-react';
 import {
   areFontsDefault,
   BODY_TRACKING_MAX,
@@ -22,6 +22,11 @@ import {
 } from '../lib/themePalette';
 import { EFFECT_OPTIONS, type UiEffect } from '../lib/themeEffects';
 import type { ThemeMode } from '../types/kanban';
+import {
+  ANIMATION_OPTIONS,
+  INTENSITY_OPTIONS,
+  type BoardAnimationSettings,
+} from '../lib/boardAnimation';
 
 interface ThemeSettingsModalProps {
   activeTheme: ThemeMode;
@@ -32,6 +37,14 @@ interface ThemeSettingsModalProps {
   effect: UiEffect;
   onChangeEffect: (next: UiEffect) => void;
   onSwitchTheme: (mode: ThemeMode) => void;
+  /** The open board's animation; null when no board is open. */
+  boardTitle?: string | null;
+  boardAnimation?: BoardAnimationSettings | null;
+  canEditBoardAnimation?: boolean;
+  onChangeBoardAnimation?: (next: BoardAnimationSettings) => Promise<void>;
+  animationPausedHere?: boolean;
+  animationLowPowerReason?: string | null;
+  onResumeAnimationHere?: () => void;
   onClose: () => void;
 }
 
@@ -86,9 +99,38 @@ export function ThemeSettingsModal({
   effect,
   onChangeEffect,
   onSwitchTheme,
+  boardTitle = null,
+  boardAnimation = null,
+  canEditBoardAnimation = false,
+  onChangeBoardAnimation,
+  animationPausedHere = false,
+  animationLowPowerReason = null,
+  onResumeAnimationHere,
   onClose,
 }: ThemeSettingsModalProps) {
-  const [activeTab, setActiveTab] = useState<'colors' | 'fonts' | 'effects'>('colors');
+  const [activeTab, setActiveTab] = useState<'colors' | 'fonts' | 'effects' | 'animation'>('colors');
+  const [animDraft, setAnimDraft] = useState<BoardAnimationSettings | null>(boardAnimation);
+  const [animSaving, setAnimSaving] = useState(false);
+  const [animError, setAnimError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!animSaving) setAnimDraft(boardAnimation);
+  }, [boardAnimation?.effect, boardAnimation?.intensity, boardAnimation?.autoOff]);
+
+  const saveAnimation = async (next: BoardAnimationSettings) => {
+    if (!canEditBoardAnimation || !onChangeBoardAnimation) return;
+    setAnimDraft(next);
+    setAnimSaving(true);
+    setAnimError(null);
+    try {
+      await onChangeBoardAnimation(next);
+    } catch (err) {
+      setAnimError(err instanceof Error ? err.message : 'Unable to save the board animation.');
+      setAnimDraft(boardAnimation);
+    } finally {
+      setAnimSaving(false);
+    }
+  };
   const [editingMode, setEditingMode] = useState<ThemeMode>(activeTheme);
   const [fontTarget, setFontTarget] = useState<'display' | 'body' | 'both'>('both');
   const [hexDrafts, setHexDrafts] = useState<Record<string, string>>({});
@@ -287,6 +329,20 @@ export function ThemeSettingsModal({
               <Sparkles className="w-3.5 h-3.5" />
               <span>Effects</span>
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'animation'}
+              onClick={() => setActiveTab('animation')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                activeTab === 'animation'
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              <Clapperboard className="w-3.5 h-3.5" />
+              <span>Animation</span>
+            </button>
           </div>
 
           <div
@@ -433,8 +489,146 @@ export function ThemeSettingsModal({
             </div>
           )}
 
+          {activeTab === 'animation' && (
+            <div className="space-y-4">
+              <div>
+                <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Board animation{boardTitle ? ` for ${boardTitle}` : ''}
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Saved on this board, so everyone who opens it sees it. The color follows each
+                  person&rsquo;s Primary Accent. Shows in Board view.
+                </p>
+              </div>
+
+              {!animDraft ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Open a board first, then pick its animation here.
+                </p>
+              ) : (
+                <>
+                  {!canEditBoardAnimation && (
+                    <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                      Only the board owner or a Board Manager can change this board&rsquo;s animation.
+                    </p>
+                  )}
+                  <div role="radiogroup" aria-label="Board animation" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {ANIMATION_OPTIONS.map((option) => {
+                      const active = animDraft.effect === option.id;
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          disabled={!canEditBoardAnimation || animSaving}
+                          onClick={() => void saveAnimation({ ...animDraft, effect: option.id })}
+                          className={`p-3 rounded-xl border text-left transition-colors space-y-2 disabled:cursor-not-allowed ${
+                            active
+                              ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/40'
+                              : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50/60 dark:bg-slate-950/40'
+                          }`}
+                        >
+                          <div
+                            data-animation-swatch={option.id}
+                            className="cadence-animation-swatch relative h-14 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-900 overflow-hidden"
+                          >
+                            {option.id === 'fog' && (
+                              <>
+                                <span className="absolute -left-4 -bottom-5 w-24 h-14 rounded-full bg-blue-500/60 blur-lg" />
+                                <span className="absolute -right-4 -bottom-5 w-24 h-14 rounded-full bg-blue-500/60 blur-lg" />
+                                <span className="absolute left-0 bottom-0 w-2/5 h-3 rounded-full bg-blue-400/40 blur-md" />
+                                <span className="absolute right-0 bottom-0 w-2/5 h-3 rounded-full bg-blue-400/40 blur-md" />
+                              </>
+                            )}
+                          </div>
+                          <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">{option.name}</div>
+                          <div className="text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                            {option.description}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className={`space-y-3 ${animDraft.effect === 'none' ? 'opacity-50' : ''}`}>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">Intensity</span>
+                      <div
+                        role="radiogroup"
+                        aria-label="Animation intensity"
+                        className="inline-flex items-center gap-0.5 p-1 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
+                      >
+                        {INTENSITY_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={animDraft.intensity === opt.id}
+                            disabled={!canEditBoardAnimation || animSaving || animDraft.effect === 'none'}
+                            onClick={() => void saveAnimation({ ...animDraft, intensity: opt.id })}
+                            className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap disabled:cursor-not-allowed ${
+                              animDraft.intensity === opt.id
+                                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100'
+                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <label className="flex items-start gap-2.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={animDraft.autoOff}
+                        disabled={!canEditBoardAnimation || animSaving || animDraft.effect === 'none'}
+                        onChange={(e) => void saveAnimation({ ...animDraft, autoOff: e.target.checked })}
+                        className="mt-0.5 accent-blue-600"
+                      />
+                      <span>
+                        <span className="block text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          Auto-off on slow devices
+                        </span>
+                        <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                          Skips the animation on Chromebooks and laptops that can&rsquo;t keep up, and on
+                          devices set to reduce motion. Each device decides for itself.
+                        </span>
+                      </span>
+                    </label>
+                  </div>
+
+                  {animDraft.effect !== 'none' && animDraft.autoOff && (animationPausedHere || animationLowPowerReason) && (
+                    <div className="rounded-lg border border-amber-300/70 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/30 p-3 text-[11px] text-amber-800 dark:text-amber-200 space-y-1.5">
+                      <div className="font-semibold">Off on this device</div>
+                      <div>
+                        {animationPausedHere
+                          ? 'This device was struggling to keep the animation smooth, so it turned it off to keep the board fast.'
+                          : animationLowPowerReason}
+                      </div>
+                      {animationPausedHere && onResumeAnimationHere && (
+                        <button
+                          type="button"
+                          onClick={onResumeAnimationHere}
+                          className="font-semibold underline"
+                        >
+                          Try again on this device
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {animError && (
+                    <p className="text-[11px] text-red-600 dark:text-red-400">{animError}</p>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
           {/* 2-Column Active Editor + Live Preview */}
-          {activeTab !== 'effects' && (
+          {activeTab !== 'effects' && activeTab !== 'animation' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {activeTab === 'colors' ? (
               <div className="lg:col-span-7 divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
@@ -806,7 +1000,7 @@ export function ThemeSettingsModal({
         <div className="px-6 py-3.5 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70 dark:bg-slate-900 shrink-0">
           <div className="flex items-center gap-3">
             <span className="text-[11px] text-slate-500 dark:text-slate-400">
-              Colors and fonts are stored on this device. Effects follow your account.
+              Colors and fonts are stored on this device. Effects follow your account. Animation is saved on the board.
             </span>
             {!isAllDefault && (
               <button

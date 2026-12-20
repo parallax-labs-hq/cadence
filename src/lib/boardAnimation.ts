@@ -1,0 +1,84 @@
+// Board animations (Theme > Animation). The setting lives on the board doc, so
+// everyone who opens the board sees it. Auto-off is decided per device: when a
+// device can't keep up, it remembers that here and stops animating until the
+// person turns it back on in Theme > Animation.
+
+import type { Board, BoardAnimationEffect, BoardAnimationIntensity } from '../types/kanban';
+
+export interface AnimationOption {
+  id: BoardAnimationEffect;
+  name: string;
+  description: string;
+}
+
+export const ANIMATION_OPTIONS: AnimationOption[] = [
+  { id: 'none', name: 'None', description: 'A still board' },
+  {
+    id: 'fog',
+    name: 'Billowing fog',
+    description:
+      'Fog rolls in from both lower corners, thick at the source and thinning as it sinks. Uses your Primary Accent color.',
+  },
+];
+
+export const INTENSITY_OPTIONS: Array<{ id: BoardAnimationIntensity; label: string }> = [
+  { id: 'light', label: 'Light' },
+  { id: 'medium', label: 'Medium' },
+  { id: 'heavy', label: 'Heavy' },
+];
+
+export interface BoardAnimationSettings {
+  effect: BoardAnimationEffect;
+  intensity: BoardAnimationIntensity;
+  autoOff: boolean;
+}
+
+export function getBoardAnimation(board: Board | null | undefined): BoardAnimationSettings {
+  return {
+    effect: board?.animationEffect === 'fog' ? 'fog' : 'none',
+    intensity:
+      board?.animationIntensity === 'light' || board?.animationIntensity === 'heavy'
+        ? board.animationIntensity
+        : 'medium',
+    autoOff: board?.animationAutoOff !== false,
+  };
+}
+
+const PAUSED_KEY = 'cadence.animation.pausedHere';
+
+/** True when this device turned animations off because it was too slow. */
+export function isAnimationPausedHere(): boolean {
+  try {
+    return window.localStorage.getItem(PAUSED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setAnimationPausedHere(paused: boolean): void {
+  try {
+    if (paused) window.localStorage.setItem(PAUSED_KEY, '1');
+    else window.localStorage.removeItem(PAUSED_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+/**
+ * Up-front check before starting: reduced motion, or very small hardware
+ * (2 or fewer cores, or 2 GB of memory or less). Returns a reason or null.
+ */
+export function lowPowerReason(): string | null {
+  if (typeof window === 'undefined') return null;
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    return 'This device asks apps to reduce motion.';
+  }
+  const nav = navigator as Navigator & { deviceMemory?: number };
+  if (typeof nav.hardwareConcurrency === 'number' && nav.hardwareConcurrency > 0 && nav.hardwareConcurrency <= 2) {
+    return 'This device has a small processor.';
+  }
+  if (typeof nav.deviceMemory === 'number' && nav.deviceMemory > 0 && nav.deviceMemory <= 2) {
+    return 'This device has little memory.';
+  }
+  return null;
+}

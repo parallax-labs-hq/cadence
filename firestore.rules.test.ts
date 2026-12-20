@@ -1002,6 +1002,16 @@ async function runTests() {
   await assertFails(updateDoc(doc(dbManager, 'boards', 'board_archived'), bg('')));
   await assertSucceeds(updateDoc(doc(dbCreator, 'boards', 'board_1'), bg('')));
 
+  // Board animation (r17): same people as the background; only known effects and intensities.
+  const anim = (effect: string, intensity: string) => ({ animationEffect: effect, animationIntensity: intensity, animationAutoOff: true, updatedAt: serverTimestamp() });
+  await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1'), anim('fog', 'medium')));
+  await assertSucceeds(updateDoc(doc(dbCreator, 'boards', 'board_1'), anim('none', 'heavy')));
+  await assertFails(updateDoc(doc(dbContrib, 'boards', 'board_1'), anim('fog', 'light')));
+  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1'), anim('rain', 'light')));
+  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1'), anim('fog', 'max')));
+  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1'), { ...anim('fog', 'light'), animationAutoOff: 'yes' }));
+  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_archived'), anim('fog', 'light')));
+
   // Gate on moves: a contributor can't move dep_1 (5 prerequisites, none done) past the gate.
   const move = (db: typeof dbManager, col: string) => updateDoc(dep(db), { columnId: col, position: 100, placedOnColumnAt: '2026-12-10', updatedAt: serverTimestamp() });
   await assertFails(move(dbContrib, 'col_2'));

@@ -83,6 +83,13 @@
     letter-spacing: var(--font-body-tracking, 0em);
   }
 
+  /* Billowing fog (Theme > Animation): the board's content sits between the back fog
+     canvas (z 0) and the thin ground fog that drifts over the column bottoms (z 2). */
+  .cadence-fog-on > * {
+    position: relative;
+    z-index: 1;
+  }
+
   .board-custom-bg {
     background-image: var(--board-bg-image);
     background-size: cover;

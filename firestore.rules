@@ -1,5 +1,5 @@
 rules_version = '2';
-// Cadence rules build: 2026-12-18-r16 (deploy check marker; comment only, no effect on access)
+// Cadence rules build: 2026-12-20-r17 (deploy check marker; comment only, no effect on access)
 // Template: the admin-email and school-domain placeholders below are filled from .env.local
 // by `npm run rules:build` into build/firestore.rules, which is what gets deployed.
 service cloud.firestore {
@@ -634,6 +634,9 @@ service cloud.firestore {
         && (!('backgroundImageUrl' in data) || isValidBoardBgUrl(data.backgroundImageUrl))
         && (!('surfaceOpacityEnabled' in data) || data.surfaceOpacityEnabled is bool)
         && (!('surfaceOpacity' in data) || (data.surfaceOpacity is number && data.surfaceOpacity >= 0 && data.surfaceOpacity <= 100))
+        && (!('animationEffect' in data) || data.animationEffect in ['none', 'fog'])
+        && (!('animationIntensity' in data) || data.animationIntensity in ['light', 'medium', 'heavy'])
+        && (!('animationAutoOff' in data) || data.animationAutoOff is bool)
         && (!('customRoles' in data) || isValidBoardCustomRoles(data.customRoles))
         && (!('prereqGateColumnId' in data) || isValidOptionalId(data.prereqGateColumnId))
         && (!('prereqGatedColumnIds' in data) || (data.prereqGatedColumnIds is list && data.prereqGatedColumnIds.size() <= 50))
@@ -1284,7 +1287,7 @@ service cloud.firestore {
       allow create: if canUserCreateBoards()
         && isValidId(boardId)
         && incoming().keys().hasAll(['id', 'ownerId', 'title', 'description', 'status', 'createdAt', 'updatedAt'])
-        && incoming().keys().hasOnly(['id', 'ownerId', 'ownerDisplayName', 'title', 'description', 'status', 'backgroundImageUrl', 'surfaceOpacityEnabled', 'surfaceOpacity', 'customRoles', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['id', 'ownerId', 'ownerDisplayName', 'title', 'description', 'status', 'backgroundImageUrl', 'surfaceOpacityEnabled', 'surfaceOpacity', 'animationEffect', 'animationIntensity', 'animationAutoOff', 'customRoles', 'createdAt', 'updatedAt'])
         && isValidBoard(incoming(), boardId)
         && incoming().ownerId == request.auth.uid
         && incoming().status == 'active'
@@ -1310,10 +1313,10 @@ service cloud.firestore {
                 && exists(/databases/$(database)/documents/boards/$(boardId)/columns/$(incoming().prereqGateColumnId))))
             && canManageColumnsOnBoard(boardId)
           ) ||
-          // Board background: Board Managers as well as the owner (r15).
+          // Board background and animation: Board Managers as well as the owner (r15, r17).
           (
             existing().status == 'active'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['backgroundImageUrl', 'surfaceOpacityEnabled', 'surfaceOpacity', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['backgroundImageUrl', 'surfaceOpacityEnabled', 'surfaceOpacity', 'animationEffect', 'animationIntensity', 'animationAutoOff', 'updatedAt'])
             && isBoardManagerRole(boardId)
           ) ||
           (
@@ -1321,8 +1324,8 @@ service cloud.firestore {
             && existing().ownerId == request.auth.uid
             && (
               (incoming().status == 'archived' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
-              (incoming().status == existing().status && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'backgroundImageUrl', 'surfaceOpacityEnabled', 'surfaceOpacity', 'updatedAt'])) ||
-              (incoming().status == existing().status && incoming().diff(existing()).affectedKeys().hasOnly(['backgroundImageUrl', 'surfaceOpacityEnabled', 'surfaceOpacity', 'updatedAt'])) ||
+              (incoming().status == existing().status && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'backgroundImageUrl', 'surfaceOpacityEnabled', 'surfaceOpacity', 'animationEffect', 'animationIntensity', 'animationAutoOff', 'updatedAt'])) ||
+              (incoming().status == existing().status && incoming().diff(existing()).affectedKeys().hasOnly(['backgroundImageUrl', 'surfaceOpacityEnabled', 'surfaceOpacity', 'animationEffect', 'animationIntensity', 'animationAutoOff', 'updatedAt'])) ||
               (incoming().status == existing().status && incoming().diff(existing()).affectedKeys().hasOnly(['customRoles', 'updatedAt'])) ||
               (incoming().status == existing().status && incoming().diff(existing()).affectedKeys().hasOnly(['ownerDisplayName', 'updatedAt']))
             )

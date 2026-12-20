@@ -393,6 +393,9 @@ export interface BoardBackground {
   updatedAt: Timestamp | null;
 }
 
+export type BoardAnimationEffect = 'none' | 'fog';
+export type BoardAnimationIntensity = 'light' | 'medium' | 'heavy';
+
 export interface Board {
   id: string;
   ownerId: string;
@@ -403,6 +406,11 @@ export interface Board {
   backgroundImageUrl?: string;
   surfaceOpacityEnabled?: boolean;
   surfaceOpacity?: number;
+  /** Board animation (Theme > Animation). 'none' or missing = off. */
+  animationEffect?: BoardAnimationEffect;
+  animationIntensity?: BoardAnimationIntensity;
+  /** Turn the animation off on devices that can't keep up (default on). */
+  animationAutoOff?: boolean;
   customRoles?: BoardCustomRole[];
   /**
    * Prerequisite gate: tasks with unfinished prerequisites can't move into this

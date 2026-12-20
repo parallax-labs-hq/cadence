@@ -66,6 +66,8 @@ import {
   type Sprint,
   type SprintStatus,
   type BlockedReason,
+  type BoardAnimationEffect,
+  type BoardAnimationIntensity,
 } from '../types/kanban';
 
 export function getTodayDateKey(): string {
@@ -1448,6 +1450,15 @@ export async function cloneBoard(
   if (typeof sourceBoard.surfaceOpacity === 'number' && Number.isFinite(sourceBoard.surfaceOpacity)) {
     boardPayload.surfaceOpacity = Math.round(Math.max(0, Math.min(100, sourceBoard.surfaceOpacity)));
   }
+  if (sourceBoard.animationEffect === 'fog' || sourceBoard.animationEffect === 'none') {
+    boardPayload.animationEffect = sourceBoard.animationEffect;
+  }
+  if (sourceBoard.animationIntensity && ['light', 'medium', 'heavy'].includes(sourceBoard.animationIntensity)) {
+    boardPayload.animationIntensity = sourceBoard.animationIntensity;
+  }
+  if (typeof sourceBoard.animationAutoOff === 'boolean') {
+    boardPayload.animationAutoOff = sourceBoard.animationAutoOff;
+  }
   if (Array.isArray(sourceBoard.customRoles) && sourceBoard.customRoles.length > 0) {
     boardPayload.customRoles = sourceBoard.customRoles
       .slice(0, LIMITS.BOARD_CUSTOM_ROLES_MAX)
@@ -1694,6 +1705,32 @@ export async function updateBoardAppearance(
       backgroundImageUrl: cleanBg,
       surfaceOpacityEnabled: Boolean(appearance.surfaceOpacityEnabled),
       surfaceOpacity: Math.round(Math.max(0, Math.min(100, rawOpacity))),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateBoardAnimation(
+  boardId: string,
+  animation: {
+    animationEffect: BoardAnimationEffect;
+    animationIntensity: BoardAnimationIntensity;
+    animationAutoOff: boolean;
+  }
+): Promise<void> {
+  assertValidId(boardId, 'boardId');
+  const path = `boards/${boardId}`;
+  const effect: BoardAnimationEffect = animation.animationEffect === 'fog' ? 'fog' : 'none';
+  const intensity: BoardAnimationIntensity = ['light', 'medium', 'heavy'].includes(animation.animationIntensity)
+    ? animation.animationIntensity
+    : 'medium';
+  try {
+    await updateDoc(doc(db, 'boards', boardId), {
+      animationEffect: effect,
+      animationIntensity: intensity,
+      animationAutoOff: Boolean(animation.animationAutoOff),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
