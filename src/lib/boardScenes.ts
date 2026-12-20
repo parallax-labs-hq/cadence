@@ -88,6 +88,8 @@ interface Puff {
   sprite: number;
   wobble: number;
   reach: number;
+  /** 0 while falling, rising to 1 as the puff settles and spreads on the floor. */
+  pool: number;
 }
 
 function fogSprites(rgb: Rgb): HTMLCanvasElement[] {
@@ -139,19 +141,21 @@ export function createFogScene(rgb: Rgb, intensity: BoardAnimationIntensity): Sc
         layer,
         dir,
         x: startX,
-        y: H * (1.02 - lift * 0.3) + rand(-0.02, 0.02) * H,
-        vx: dir * W * rand(0.045, 0.085),
-        vy: -H * rand(0.01, 0.045) * (0.5 + lift),
-        r: H * rand(0.07, 0.13),
-        grow: H * rand(0.025, 0.05),
+        // Pours over an unseen ledge just off screen, then falls to the floor.
+        y: H * (0.88 - lift * 0.5) + rand(-0.03, 0.03) * H,
+        vx: dir * W * rand(0.035, 0.07),
+        vy: -H * rand(0, 0.02),
+        r: H * rand(0.06, 0.11),
+        grow: H * rand(0.018, 0.035),
         age: 0,
-        life: rand(9, 15),
+        life: rand(11, 17),
         alpha: rand(0.55, 0.9) * cfg.alpha,
         rot: rand(0, Math.PI * 2),
         spin: rand(-0.25, 0.25),
         sprite: Math.floor(rand(0, sprites.length)),
         wobble: rand(0, Math.PI * 2),
-        reach: 0.36 - lift * 0.14 + rand(-0.03, 0.02),
+        reach: rand(0.36, 0.42),
+        pool: 0,
       });
     } else {
       puffs.push({
@@ -171,6 +175,7 @@ export function createFogScene(rgb: Rgb, intensity: BoardAnimationIntensity): Sc
         sprite: Math.floor(rand(0, sprites.length)),
         wobble: rand(0, Math.PI * 2),
         reach: rand(0.4, 0.45),
+        pool: 1,
       });
     }
   };
@@ -201,23 +206,32 @@ export function createFogScene(rgb: Rgb, intensity: BoardAnimationIntensity): Sc
         p.age += dt;
         p.vx *= Math.exp(-0.16 * dt);
         if (p.layer === 'back') {
-          p.vy += H * 0.012 * dt; // fog is heavy: it sinks once the push is gone
-          p.vy *= Math.exp(-0.3 * dt);
+          const floor = H * 0.97;
+          if (p.y < floor) {
+            // Fog is heavier than air: it falls, slowed by drag to a lazy drop.
+            p.vy += H * 0.06 * dt;
+            p.vy = Math.min(p.vy, H * 0.11);
+          } else {
+            // On the floor it stops falling, flattens and spreads sideways.
+            p.y = floor;
+            p.vy = 0;
+            p.pool = Math.min(1, p.pool + dt * 0.8);
+            p.vx += p.dir * W * 0.01 * dt * (1 - p.pool * 0.5);
+          }
         }
         p.x += p.vx * dt;
-        p.y += p.vy * dt + Math.sin(t * 0.7 + p.wobble) * H * 0.004 * dt;
-        if (p.layer === 'back' && p.y > H * 1.05) p.y = H * 1.05;
-        p.r += p.grow * dt;
+        p.y += p.vy * dt + Math.sin(t * 0.7 + p.wobble) * H * 0.003 * dt;
+        p.r += p.grow * dt * (p.layer === 'back' ? 1 + p.pool * 0.8 : 1);
         p.rot += p.spin * dt;
         const inward = p.dir === 1 ? p.x / W : (W - p.x) / W;
         if (p.age > p.life || inward > p.reach + 0.02) puffs.splice(i, 1);
       }
     },
     draw(bctx, fctx) {
-      // The unseen source: a dense glow just past each lower corner.
+      // The unseen source: a dense glow just past each lower side, where the fog pours in.
       for (const cx of [-W * 0.02, W * 1.02]) {
         const rad = Math.max(W, H) * 0.32;
-        const grad = bctx.createRadialGradient(cx, H * 1.02, 0, cx, H * 1.02, rad);
+        const grad = bctx.createRadialGradient(cx, H * 0.78, 0, cx, H * 0.85, rad);
         grad.addColorStop(0, rgba(rgb, 0.5 * cfg.alpha));
         grad.addColorStop(0.5, rgba(rgb, 0.16 * cfg.alpha));
         grad.addColorStop(1, rgba(rgb, 0));
@@ -228,15 +242,23 @@ export function createFogScene(rgb: Rgb, intensity: BoardAnimationIntensity): Sc
         const inward = p.dir === 1 ? p.x / W : (W - p.x) / W;
         const fadeIn = smoothstep(0, 1.2, p.age);
         const fadeOut = 1 - smoothstep(p.life * 0.65, p.life, p.age);
-        const travel = 1 - smoothstep(p.reach * 0.45, p.reach, inward);
+        // Still-falling fog gives out sooner, so the tall parts never near the middle.
+        const reach = p.layer === 'back' ? p.reach * (0.72 + 0.28 * p.pool) : p.reach;
+        const travel = 1 - smoothstep(reach * 0.45, reach, inward);
         const a = p.alpha * fadeIn * fadeOut * travel;
         if (a <= 0.004) continue;
         const ctx = p.layer === 'back' ? bctx : fctx;
         ctx.globalAlpha = Math.min(1, a);
         ctx.save();
         ctx.translate(p.x, p.y);
-        if (p.layer === 'front') ctx.scale(2.6, 0.34);
-        else ctx.rotate(p.rot);
+        if (p.layer === 'front') {
+          ctx.scale(2.6, 0.34);
+        } else {
+          // Falling puffs stretch a little downward; pooled ones flatten out.
+          const fall = Math.min(1, Math.max(0, p.vy) / (H * 0.11));
+          ctx.scale(1 + p.pool * 0.9 - fall * 0.1, 1 - p.pool * 0.5 + fall * 0.25);
+          ctx.rotate(p.rot * (1 - p.pool));
+        }
         ctx.drawImage(sprites[p.sprite], -p.r, -p.r, p.r * 2, p.r * 2);
         ctx.restore();
       }
