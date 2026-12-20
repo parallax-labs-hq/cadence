@@ -256,6 +256,12 @@ export function SignInView({
           <a href="https://parallax-labs.org/privacy/" className="hover:text-slate-900 dark:hover:text-slate-100 underline-offset-2 hover:underline">
             Privacy policy
           </a>
+          <span>
+            Built with{' '}
+            <a href="https://www.anthropic.com/claude" className="hover:text-slate-900 dark:hover:text-slate-100 underline-offset-2 hover:underline">Claude</a>
+            {' '}(Anthropic) as an AI assistant. Backgrounds made with{' '}
+            <a href="https://www.midjourney.com/" className="hover:text-slate-900 dark:hover:text-slate-100 underline-offset-2 hover:underline">Midjourney</a>.
+          </span>
         </footer>
       )}
       {docsOpen &&<DocsModal onClose={() => setDocsOpen(false)} />}
