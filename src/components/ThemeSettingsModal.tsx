@@ -581,6 +581,29 @@ export function ThemeSettingsModal({
                                 <span className="absolute right-[12%] top-2 bottom-2 w-[34%] rounded-md border-2 border-blue-300/50 shadow-[0_0_6px_1px_rgba(96,165,250,0.35)]" />
                               </>
                             )}
+                            {option.id === 'files' && (
+                              <>
+                                {[
+                                  [14, 62, '#00c0ff', -8],
+                                  [30, 30, '#6060ff', 6],
+                                  [50, 50, '#8b5cf6', -4],
+                                  [68, 18, '#8b5cf6', 10],
+                                  [84, 44, '#ff01ff', -6],
+                                ].map(([left, top, c, r]) => (
+                                  <span
+                                    key={`${left}-${top}`}
+                                    style={{
+                                      left: `${left}%`,
+                                      top: `${top}%`,
+                                      borderColor: String(c),
+                                      boxShadow: `0 0 6px ${c}`,
+                                      transform: `rotate(${r}deg)`,
+                                    }}
+                                    className="absolute w-2.5 h-3 rounded-[2px] border bg-white/10"
+                                  />
+                                ))}
+                              </>
+                            )}
                             {option.id === 'packets' && (
                               <svg viewBox="0 0 100 40" className="absolute inset-0 w-full h-full" aria-hidden="true">
                                 <path d="M10 30 L35 12 L60 26 L88 10 M35 12 L52 4 M60 26 L78 34" stroke="rgba(96,165,250,0.4)" strokeWidth="1" fill="none" />

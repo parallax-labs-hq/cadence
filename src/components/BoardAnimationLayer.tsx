@@ -1,6 +1,7 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import type { BoardAnimationIntensity } from '../types/kanban';
 import {
+  createFilesScene,
   createFogScene,
   createPacketsScene,
   createRainScene,
@@ -8,18 +9,21 @@ import {
   type Scene,
 } from '../lib/boardScenes';
 
-// Canvas board animations (Theme > Animation): fog, rain on glass, data packets.
+// Canvas board animations (Theme > Animation): fog, rain on glass, data packets,
+// rising files.
 // Two canvases are pinned over the board area: `back` (z 0) sits behind the
 // columns and `front` (z 2) over them; the board canvas gets .cadence-anim-on so
 // its content sits between them. Neon flicker is pure CSS and doesn't use this.
 
-export type CanvasAnimation = 'fog' | 'rain' | 'packets';
+export type CanvasAnimation = 'fog' | 'rain' | 'packets' | 'files';
 
 interface BoardAnimationLayerProps {
   effect: CanvasAnimation;
   /** The element whose on-screen box the animation fills (the board canvas). */
   targetRef: RefObject<HTMLElement | null>;
   color: string;
+  /** Column colors left to right ('#rrggbb'); used by Rising files. */
+  columnColors?: string[];
   intensity: BoardAnimationIntensity;
   /** Watch frame times and call onTooSlow if the device can't keep up. */
   watchSpeed: boolean;
@@ -29,8 +33,16 @@ interface BoardAnimationLayerProps {
 const RENDER_SCALE = 0.5; // soft effects: half resolution looks the same and costs a quarter
 const FRAME_MS = 1000 / 30; // 30 fps is plenty for slow ambient motion
 
-function makeScene(effect: CanvasAnimation, color: string, intensity: BoardAnimationIntensity): Scene {
+function makeScene(
+  effect: CanvasAnimation,
+  color: string,
+  columnColors: string[],
+  intensity: BoardAnimationIntensity
+): Scene {
   const rgb = hexToRgb(color);
+  if (effect === 'files') {
+    return createFilesScene(columnColors.length > 0 ? columnColors.map(hexToRgb) : [rgb], intensity);
+  }
   if (effect === 'rain') return createRainScene(rgb, intensity);
   if (effect === 'packets') return createPacketsScene(rgb, intensity);
   return createFogScene(rgb, intensity);
@@ -40,10 +52,13 @@ export function BoardAnimationLayer({
   effect,
   targetRef,
   color,
+  columnColors,
   intensity,
   watchSpeed,
   onTooSlow,
 }: BoardAnimationLayerProps) {
+  // A string key keeps the effect from restarting on every render.
+  const columnColorKey = (columnColors ?? []).join(',');
   const backRef = useRef<HTMLCanvasElement | null>(null);
   const frontRef = useRef<HTMLCanvasElement | null>(null);
   const onTooSlowRef = useRef(onTooSlow);
@@ -58,7 +73,7 @@ export function BoardAnimationLayer({
     const fctx = front.getContext('2d');
     if (!bctx || !fctx) return;
 
-    const scene = makeScene(effect, color, intensity);
+    const scene = makeScene(effect, color, columnColorKey ? columnColorKey.split(',') : [], intensity);
     let W = 0;
     let H = 0;
 
@@ -155,7 +170,7 @@ export function BoardAnimationLayer({
       ro.disconnect();
       window.removeEventListener('resize', place);
     };
-  }, [effect, targetRef, color, intensity, watchSpeed]);
+  }, [effect, targetRef, color, columnColorKey, intensity, watchSpeed]);
 
   return (
     <>

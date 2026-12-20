@@ -671,3 +671,180 @@ export function createPacketsScene(rgb: Rgb, intensity: BoardAnimationIntensity)
     },
   };
 }
+
+// ---------------------------------------------------------------------------
+// Rising files: glass file cards leave the consoles at the base and float up the
+// light shafts toward the ceiling, shrinking with distance. Each shaft takes one
+// column color (left to right, To do first). Shaft paths are fractions of the
+// board background, which is drawn `cover` + centered on the same box, so they
+// line up with the Cadence card-lanes art; on other backgrounds they read as a
+// fan of beams rising to the top center.
+// ---------------------------------------------------------------------------
+
+const FILES = {
+  light: { count: 22, alpha: 0.7 },
+  medium: { count: 38, alpha: 0.85 },
+  heavy: { count: 60, alpha: 1 },
+} as const;
+
+/** Shafts in background-image fractions: base (x0, y0) to ceiling (x1, y1). */
+const FILE_LANES: Array<[number, number, number, number]> = [
+  [0.1, 0.44, 0.22, 0.0],
+  [0.25, 0.64, 0.35, 0.02],
+  [0.42, 0.82, 0.44, 0.1],
+  [0.56, 0.82, 0.55, 0.1],
+  [0.68, 0.76, 0.65, 0.05],
+  [0.86, 0.7, 0.75, 0.02],
+  [0.98, 0.56, 0.92, 0.0],
+];
+const FILE_ART_ASPECT = 2; // cadence_card-lanes.webp is 2560 x 1280
+
+function fileSprite(rgb: Rgb): HTMLCanvasElement {
+  const w = 30;
+  const h = 38;
+  const pad = 8;
+  const c = document.createElement('canvas');
+  c.width = w + pad * 2;
+  c.height = h + pad * 2;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+  const hi = lighten(rgb, 0.55);
+  const fold = 9;
+  const x = pad;
+  const y = pad;
+  const outline = () => {
+    ctx.beginPath();
+    ctx.moveTo(x + 3, y);
+    ctx.lineTo(x + w - fold, y);
+    ctx.lineTo(x + w, y + fold);
+    ctx.lineTo(x + w, y + h - 3);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - 3, y + h);
+    ctx.lineTo(x + 3, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - 3);
+    ctx.lineTo(x, y + 3);
+    ctx.quadraticCurveTo(x, y, x + 3, y);
+    ctx.closePath();
+  };
+  // Soft glow behind the glass
+  ctx.shadowColor = rgba(rgb, 0.9);
+  ctx.shadowBlur = 9;
+  outline();
+  const g = ctx.createLinearGradient(x, y, x + w, y + h);
+  g.addColorStop(0, rgba(hi, 0.42));
+  g.addColorStop(0.5, rgba(rgb, 0.16));
+  g.addColorStop(1, rgba(rgb, 0.3));
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = rgba(hi, 0.95);
+  ctx.stroke();
+  // Folded corner
+  ctx.beginPath();
+  ctx.moveTo(x + w - fold, y);
+  ctx.lineTo(x + w - fold, y + fold);
+  ctx.lineTo(x + w, y + fold);
+  ctx.strokeStyle = rgba(hi, 0.8);
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  // Text lines
+  ctx.fillStyle = rgba(hi, 0.7);
+  for (let i = 0; i < 4; i += 1) {
+    const lw = i === 3 ? w * 0.4 : w * (i === 0 ? 0.45 : 0.68);
+    ctx.fillRect(x + 5, y + 8 + i * 6.5, lw, 1.6);
+  }
+  return c;
+}
+
+interface FileFlake {
+  lane: number;
+  p: number;
+  speed: number;
+  off: number;
+  wob: number;
+  wobSpeed: number;
+  tilt: number;
+  spin: number;
+  size: number;
+}
+
+export function createFilesScene(colors: Rgb[], intensity: BoardAnimationIntensity): Scene {
+  const cfg = FILES[intensity];
+  const palette = colors.length > 0 ? colors : [[236, 72, 153] as Rgb];
+  const sprites = palette.map((rgb) => fileSprite(rgb));
+  let W = 1;
+  let H = 1;
+  let unit = 1;
+  let lanes: Array<{ x0: number; y0: number; x1: number; y1: number; sprite: HTMLCanvasElement }> = [];
+  const flakes: FileFlake[] = [];
+
+  const spawn = (f: FileFlake, fresh: boolean) => {
+    f.lane = Math.floor(Math.random() * FILE_LANES.length);
+    f.p = fresh ? Math.random() : rand(-0.08, 0);
+    f.speed = rand(0.035, 0.07);
+    f.off = rand(-1, 1);
+    f.wob = rand(0, Math.PI * 2);
+    f.wobSpeed = rand(0.6, 1.4);
+    f.tilt = rand(-0.35, 0.35);
+    f.spin = rand(-0.25, 0.25);
+    f.size = rand(0.75, 1.15);
+  };
+
+  return {
+    prewarm: 0,
+    usesFront: false,
+    resize(w, h) {
+      W = w;
+      H = h;
+      // Map art fractions onto the box: background-size cover, centered.
+      const artW = Math.max(W, H * FILE_ART_ASPECT);
+      const artH = artW / FILE_ART_ASPECT;
+      const ox = (W - artW) / 2;
+      const oy = (H - artH) / 2;
+      unit = artW / 960; // art pixels measured on a 960-wide copy
+      lanes = FILE_LANES.map(([x0, y0, x1, y1], i) => ({
+        x0: ox + x0 * artW,
+        y0: oy + y0 * artH,
+        x1: ox + x1 * artW,
+        y1: oy + y1 * artH,
+        // Spread the column colors across the shafts, left to right.
+        sprite: sprites[Math.min(sprites.length - 1, Math.floor((i * sprites.length) / FILE_LANES.length))],
+      }));
+      while (flakes.length < cfg.count) {
+        const f = {} as FileFlake;
+        spawn(f, true);
+        flakes.push(f);
+      }
+    },
+    step(dt) {
+      for (const f of flakes) {
+        // Slower near the ceiling, like it's farther away.
+        f.p += f.speed * dt * (1 - 0.45 * Math.max(0, f.p));
+        f.wob += f.wobSpeed * dt;
+        f.tilt += f.spin * dt * 0.3;
+        if (f.p > 1) spawn(f, false);
+      }
+    },
+    draw(back) {
+      for (const f of flakes) {
+        const lane = lanes[f.lane];
+        if (!lane || f.p < 0) continue;
+        const p = f.p;
+        const depth = 1 - 0.62 * p; // shrink toward the ceiling
+        const spread = 10 * unit * depth;
+        const x = lane.x0 + (lane.x1 - lane.x0) * p + f.off * spread + Math.sin(f.wob) * 3 * unit * depth;
+        const y = lane.y0 + (lane.y1 - lane.y0) * p;
+        const a = cfg.alpha * smoothstep(0, 0.08, p) * (1 - smoothstep(0.72, 1, p));
+        if (a <= 0.01) continue;
+        const s = (f.size * depth * 24 * unit) / 46; // sprite is 46 px tall incl. padding
+        back.save();
+        back.globalAlpha = a;
+        back.translate(x, y);
+        back.rotate(f.tilt + Math.sin(f.wob * 0.7) * 0.12);
+        back.scale(s, s);
+        back.drawImage(lane.sprite, -lane.sprite.width / 2, -lane.sprite.height / 2);
+        back.restore();
+      }
+    },
+  };
+}

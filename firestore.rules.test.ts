@@ -1010,6 +1010,7 @@ async function runTests() {
   await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1'), anim('rain', 'light')));
   await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1'), anim('neon', 'heavy')));
   await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1'), anim('packets', 'medium')));
+  await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1'), anim('files', 'heavy'))); // r18
   await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1'), anim('snow', 'light')));
   await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1'), { ...anim('fog', 'light'), animationColor: '#ff01ff' }));
   await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1'), { ...anim('fog', 'light'), animationColor: '' }));

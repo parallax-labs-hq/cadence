@@ -145,6 +145,7 @@ import {
   updateBoardAnimation,
 } from './lib/kanbanService';
 import { BoardAnimationLayer } from './components/BoardAnimationLayer';
+import { parseColumnColorToRgb } from './lib/colorUtils';
 import {
   getBoardAnimation,
   isAnimationPausedHere,
@@ -1650,6 +1651,18 @@ function WorkspaceApp() {
       ? boardAnimation.effect
       : null;
   const neonActive = animationActive && boardAnimation.effect === 'neon';
+  // Rising files: one color per column, left to right (each column's lowest-count color rule).
+  const animationColumnColors =
+    canvasAnimation !== 'files'
+      ? []
+      : [...columns]
+      .sort((a, b) => a.position - b.position)
+      .map((col) => [...(col.colorRules ?? [])].sort((a, b) => a.threshold - b.threshold)[0]?.color)
+      .filter((c): c is string => typeof c === 'string' && c.length > 0)
+      .map((c) => {
+        const { r, g, b } = parseColumnColorToRgb(c);
+        return `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+      });
 
   const boardCanvasStyle: CSSProperties | undefined =
     workspacePage !== 'admin' && activeBoard && viewMode === 'board' && (safeBoardBackgroundUrl || boardOpacityActive)
@@ -2517,6 +2530,7 @@ function WorkspaceApp() {
             effect={canvasAnimation}
             targetRef={boardCanvasRef}
             color={boardAnimation.color || palettes[theme].accent}
+            columnColors={animationColumnColors}
             intensity={boardAnimation.intensity}
             watchSpeed={boardAnimation.autoOff}
             onTooSlow={() => {

@@ -34,6 +34,12 @@ export const ANIMATION_OPTIONS: AnimationOption[] = [
     name: 'Data packets',
     description: 'A faint network map behind the board, with packets hopping node to node.',
   },
+  {
+    id: 'files',
+    name: 'Rising files',
+    description:
+      'Glass files float up the light shafts from the base, each shaft in one of the column colors.',
+  },
 ];
 
 export const INTENSITY_OPTIONS: Array<{ id: BoardAnimationIntensity; label: string }> = [

@@ -1,5 +1,5 @@
 rules_version = '2';
-// Cadence rules build: 2026-12-20-r17 (deploy check marker; comment only, no effect on access)
+// Cadence rules build: 2026-12-20-r18 (deploy check marker; comment only, no effect on access)
 // Template: the admin-email and school-domain placeholders below are filled from .env.local
 // by `npm run rules:build` into build/firestore.rules, which is what gets deployed.
 service cloud.firestore {
@@ -634,7 +634,7 @@ service cloud.firestore {
         && (!('backgroundImageUrl' in data) || isValidBoardBgUrl(data.backgroundImageUrl))
         && (!('surfaceOpacityEnabled' in data) || data.surfaceOpacityEnabled is bool)
         && (!('surfaceOpacity' in data) || (data.surfaceOpacity is number && data.surfaceOpacity >= 0 && data.surfaceOpacity <= 100))
-        && (!('animationEffect' in data) || data.animationEffect in ['none', 'fog', 'rain', 'neon', 'packets'])
+        && (!('animationEffect' in data) || data.animationEffect in ['none', 'fog', 'rain', 'neon', 'packets', 'files'])
         && (!('animationIntensity' in data) || data.animationIntensity in ['light', 'medium', 'heavy'])
         && (!('animationAutoOff' in data) || data.animationAutoOff is bool)
         && (!('animationColor' in data) || (data.animationColor is string && data.animationColor.matches('^(#[0-9a-fA-F]{6})?$')))

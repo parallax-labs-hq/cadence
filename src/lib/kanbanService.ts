@@ -1715,7 +1715,7 @@ export async function updateBoardAppearance(
   }
 }
 
-const BOARD_ANIMATION_EFFECTS: BoardAnimationEffect[] = ['none', 'fog', 'rain', 'neon', 'packets'];
+const BOARD_ANIMATION_EFFECTS: BoardAnimationEffect[] = ['none', 'fog', 'rain', 'neon', 'packets', 'files'];
 
 export async function updateBoardAnimation(
   boardId: string,
