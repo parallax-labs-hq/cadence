@@ -17,7 +17,22 @@ export const ANIMATION_OPTIONS: AnimationOption[] = [
     id: 'fog',
     name: 'Billowing fog',
     description:
-      'Fog rolls in from both lower corners, thick at the source and thinning as it sinks. Uses your Primary Accent color.',
+      'Fog rolls in from both lower corners, thick at the source and thinning as it sinks.',
+  },
+  {
+    id: 'rain',
+    name: 'Rain on glass',
+    description: 'Rain falls behind the board while drops bead up on the glass and run down it.',
+  },
+  {
+    id: 'neon',
+    name: 'Neon flicker',
+    description: 'Column edges glow like neon tubes and buzz and flicker now and then.',
+  },
+  {
+    id: 'packets',
+    name: 'Data packets',
+    description: 'A faint network map behind the board, with packets hopping node to node.',
   },
 ];
 
@@ -35,7 +50,10 @@ export interface BoardAnimationSettings {
 
 export function getBoardAnimation(board: Board | null | undefined): BoardAnimationSettings {
   return {
-    effect: board?.animationEffect === 'fog' ? 'fog' : 'none',
+    effect:
+      board?.animationEffect && ANIMATION_OPTIONS.some((o) => o.id === board.animationEffect)
+        ? board.animationEffect
+        : 'none',
     intensity:
       board?.animationIntensity === 'light' || board?.animationIntensity === 'heavy'
         ? board.animationIntensity

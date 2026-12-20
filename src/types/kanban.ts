@@ -393,7 +393,7 @@ export interface BoardBackground {
   updatedAt: Timestamp | null;
 }
 
-export type BoardAnimationEffect = 'none' | 'fog';
+export type BoardAnimationEffect = 'none' | 'fog' | 'rain' | 'neon' | 'packets';
 export type BoardAnimationIntensity = 'light' | 'medium' | 'heavy';
 
 export interface Board {

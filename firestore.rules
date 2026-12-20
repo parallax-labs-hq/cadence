@@ -634,7 +634,7 @@ service cloud.firestore {
         && (!('backgroundImageUrl' in data) || isValidBoardBgUrl(data.backgroundImageUrl))
         && (!('surfaceOpacityEnabled' in data) || data.surfaceOpacityEnabled is bool)
         && (!('surfaceOpacity' in data) || (data.surfaceOpacity is number && data.surfaceOpacity >= 0 && data.surfaceOpacity <= 100))
-        && (!('animationEffect' in data) || data.animationEffect in ['none', 'fog'])
+        && (!('animationEffect' in data) || data.animationEffect in ['none', 'fog', 'rain', 'neon', 'packets'])
         && (!('animationIntensity' in data) || data.animationIntensity in ['light', 'medium', 'heavy'])
         && (!('animationAutoOff' in data) || data.animationAutoOff is bool)
         && (!('customRoles' in data) || isValidBoardCustomRoles(data.customRoles))

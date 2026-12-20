@@ -1007,7 +1007,10 @@ async function runTests() {
   await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1'), anim('fog', 'medium')));
   await assertSucceeds(updateDoc(doc(dbCreator, 'boards', 'board_1'), anim('none', 'heavy')));
   await assertFails(updateDoc(doc(dbContrib, 'boards', 'board_1'), anim('fog', 'light')));
-  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1'), anim('rain', 'light')));
+  await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1'), anim('rain', 'light')));
+  await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1'), anim('neon', 'heavy')));
+  await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1'), anim('packets', 'medium')));
+  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1'), anim('snow', 'light')));
   await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1'), anim('fog', 'max')));
   await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1'), { ...anim('fog', 'light'), animationAutoOff: 'yes' }));
   await assertFails(updateDoc(doc(dbManager, 'boards', 'board_archived'), anim('fog', 'light')));

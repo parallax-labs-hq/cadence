@@ -512,7 +512,7 @@ export function ThemeSettingsModal({
                       Only the board owner or a Board Manager can change this board&rsquo;s animation.
                     </p>
                   )}
-                  <div role="radiogroup" aria-label="Board animation" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div role="radiogroup" aria-label="Board animation" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     {ANIMATION_OPTIONS.map((option) => {
                       const active = animDraft.effect === option.id;
                       return (
@@ -540,6 +540,40 @@ export function ThemeSettingsModal({
                                 <span className="absolute left-0 bottom-0 w-2/5 h-3 rounded-full bg-blue-400/40 blur-md" />
                                 <span className="absolute right-0 bottom-0 w-2/5 h-3 rounded-full bg-blue-400/40 blur-md" />
                               </>
+                            )}
+                            {option.id === 'rain' && (
+                              <>
+                                {[12, 30, 47, 63, 80].map((left, i) => (
+                                  <span
+                                    key={left}
+                                    style={{ left: `${left}%`, top: `${10 + ((i * 23) % 50)}%` }}
+                                    className="absolute w-px h-5 bg-blue-300/40 rotate-6"
+                                  />
+                                ))}
+                                {[20, 55, 72, 38].map((left, i) => (
+                                  <span
+                                    key={left}
+                                    style={{ left: `${left}%`, top: `${25 + ((i * 17) % 50)}%` }}
+                                    className="absolute w-2 h-2.5 rounded-full border border-blue-200/70 bg-blue-400/20"
+                                  />
+                                ))}
+                              </>
+                            )}
+                            {option.id === 'neon' && (
+                              <>
+                                <span className="absolute left-[12%] top-2 bottom-2 w-[34%] rounded-md border-2 border-blue-300 shadow-[0_0_10px_2px_rgba(96,165,250,0.7)]" />
+                                <span className="absolute right-[12%] top-2 bottom-2 w-[34%] rounded-md border-2 border-blue-300/50 shadow-[0_0_6px_1px_rgba(96,165,250,0.35)]" />
+                              </>
+                            )}
+                            {option.id === 'packets' && (
+                              <svg viewBox="0 0 100 40" className="absolute inset-0 w-full h-full" aria-hidden="true">
+                                <path d="M10 30 L35 12 L60 26 L88 10 M35 12 L52 4 M60 26 L78 34" stroke="rgba(96,165,250,0.4)" strokeWidth="1" fill="none" />
+                                <path d="M35 12 L60 26" stroke="rgba(191,219,254,0.8)" strokeWidth="1.2" strokeDasharray="3 3" fill="none" />
+                                {[[10, 30], [35, 12], [60, 26], [88, 10], [52, 4], [78, 34]].map(([cx, cy]) => (
+                                  <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r="2" fill="#0f172a" stroke="rgba(96,165,250,0.9)" strokeWidth="1" />
+                                ))}
+                                <circle cx="47" cy="19" r="2.2" fill="#bfdbfe" />
+                              </svg>
                             )}
                           </div>
                           <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">{option.name}</div>

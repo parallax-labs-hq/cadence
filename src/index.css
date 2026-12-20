@@ -83,11 +83,73 @@
     letter-spacing: var(--font-body-tracking, 0em);
   }
 
-  /* Billowing fog (Theme > Animation): the board's content sits between the back fog
-     canvas (z 0) and the thin ground fog that drifts over the column bottoms (z 2). */
-  .cadence-fog-on > * {
+  /* Board animations (Theme > Animation): the board's content sits between the back
+     canvas (z 0) and the front canvas (z 2, the fog's thin ground layer). */
+  .cadence-anim-on > * {
     position: relative;
     z-index: 1;
+  }
+
+  /* Neon flicker: a glowing tube on each column's edge (a pseudo-element, so only its
+     opacity animates). Columns get different timings so they never flicker together. */
+  .cadence-anim-neon .cadence-kanban-column {
+    position: relative;
+    border-color: color-mix(in srgb, var(--anim-accent) 70%, transparent);
+  }
+
+  .cadence-anim-neon .cadence-kanban-column::after {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    border: 1.5px solid color-mix(in srgb, var(--anim-accent) 55%, white);
+    box-shadow:
+      0 0 calc(6px * var(--neon-strength, 0.85)) color-mix(in srgb, var(--anim-accent) 85%, transparent),
+      0 0 calc(22px * var(--neon-strength, 0.85)) color-mix(in srgb, var(--anim-accent) 55%, transparent),
+      0 0 calc(48px * var(--neon-strength, 0.85)) color-mix(in srgb, var(--anim-accent) 25%, transparent),
+      inset 0 0 calc(14px * var(--neon-strength, 0.85)) color-mix(in srgb, var(--anim-accent) 30%, transparent);
+    pointer-events: none;
+    animation: cadence-neon-flicker 9s linear infinite;
+  }
+
+  .cadence-anim-neon .cadence-kanban-column:nth-child(3n + 2)::after {
+    animation-name: cadence-neon-flicker-b;
+    animation-duration: 13s;
+    animation-delay: -5s;
+  }
+
+  .cadence-anim-neon .cadence-kanban-column:nth-child(3n)::after {
+    animation-duration: 17s;
+    animation-delay: -11s;
+  }
+
+  .cadence-anim-neon .cadence-kanban-column:nth-child(4n)::after {
+    animation-name: cadence-neon-flicker-b;
+    animation-duration: 21s;
+    animation-delay: -2s;
+  }
+
+  @keyframes cadence-neon-flicker {
+    0%, 40%, 41.6%, 43%, 44.4%, 78%, 78.6%, 100% { opacity: 1; }
+    40.8% { opacity: 0.25; }
+    42.2% { opacity: 0.85; }
+    43.6% { opacity: 0.1; }
+    78.3% { opacity: 0.55; }
+  }
+
+  @keyframes cadence-neon-flicker-b {
+    0%, 22%, 22.5%, 61%, 66%, 100% { opacity: 1; }
+    22.2% { opacity: 0.3; }
+    61.5% { opacity: 0.2; }
+    62.5% { opacity: 0.75; }
+    63.5% { opacity: 0.15; }
+    64.5%, 65.5% { opacity: 0.35; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .cadence-anim-neon .cadence-kanban-column::after {
+      animation: none;
+    }
   }
 
   .board-custom-bg {

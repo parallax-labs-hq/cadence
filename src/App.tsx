@@ -144,7 +144,7 @@ import {
   updateUserTheme,
   updateBoardAnimation,
 } from './lib/kanbanService';
-import { BoardFogLayer } from './components/BoardFogLayer';
+import { BoardAnimationLayer } from './components/BoardAnimationLayer';
 import {
   getBoardAnimation,
   isAnimationPausedHere,
@@ -1637,12 +1637,17 @@ function WorkspaceApp() {
       : 80;
 
   const boardAnimation = getBoardAnimation(activeBoard);
-  const fogActive =
+  const animationActive =
     workspacePage !== 'admin' &&
     Boolean(activeBoard) &&
     viewMode === 'board' &&
-    boardAnimation.effect === 'fog' &&
+    boardAnimation.effect !== 'none' &&
     !(boardAnimation.autoOff && (animationPausedHere || lowPowerReason() !== null));
+  const canvasAnimation =
+    animationActive && boardAnimation.effect !== 'neon' && boardAnimation.effect !== 'none'
+      ? boardAnimation.effect
+      : null;
+  const neonActive = animationActive && boardAnimation.effect === 'neon';
 
   const boardCanvasStyle: CSSProperties | undefined =
     workspacePage !== 'admin' && activeBoard && viewMode === 'board' && (safeBoardBackgroundUrl || boardOpacityActive)
@@ -2505,8 +2510,9 @@ function WorkspaceApp() {
           />
         ) : (
         <>
-        {fogActive && (
-          <BoardFogLayer
+        {canvasAnimation && (
+          <BoardAnimationLayer
+            effect={canvasAnimation}
             targetRef={boardCanvasRef}
             color={palettes[theme].accent}
             intensity={boardAnimation.intensity}
@@ -2519,8 +2525,18 @@ function WorkspaceApp() {
         )}
         <main
           ref={boardCanvasRef}
-          style={boardCanvasStyle}
-          className={`cadence-board-canvas flex-1 p-4 sm:p-6 ${fogActive ? 'cadence-fog-on' : ''} ${
+          style={
+            neonActive
+              ? ({
+                  ...boardCanvasStyle,
+                  '--anim-accent': palettes[theme].accent,
+                  '--neon-strength': boardAnimation.intensity === 'light' ? 0.55 : boardAnimation.intensity === 'heavy' ? 1.2 : 0.85,
+                } as CSSProperties)
+              : boardCanvasStyle
+          }
+          className={`cadence-board-canvas flex-1 p-4 sm:p-6 ${canvasAnimation ? 'cadence-anim-on' : ''} ${
+            neonActive ? 'cadence-anim-neon' : ''
+          } ${
             activeBoard && viewMode === 'calendar'
               ? 'overflow-hidden flex flex-col'
               : 'overflow-x-auto overflow-y-hidden'

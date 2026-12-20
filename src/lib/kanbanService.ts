@@ -1450,7 +1450,7 @@ export async function cloneBoard(
   if (typeof sourceBoard.surfaceOpacity === 'number' && Number.isFinite(sourceBoard.surfaceOpacity)) {
     boardPayload.surfaceOpacity = Math.round(Math.max(0, Math.min(100, sourceBoard.surfaceOpacity)));
   }
-  if (sourceBoard.animationEffect === 'fog' || sourceBoard.animationEffect === 'none') {
+  if (sourceBoard.animationEffect && BOARD_ANIMATION_EFFECTS.includes(sourceBoard.animationEffect)) {
     boardPayload.animationEffect = sourceBoard.animationEffect;
   }
   if (sourceBoard.animationIntensity && ['light', 'medium', 'heavy'].includes(sourceBoard.animationIntensity)) {
@@ -1712,6 +1712,8 @@ export async function updateBoardAppearance(
   }
 }
 
+const BOARD_ANIMATION_EFFECTS: BoardAnimationEffect[] = ['none', 'fog', 'rain', 'neon', 'packets'];
+
 export async function updateBoardAnimation(
   boardId: string,
   animation: {
@@ -1722,7 +1724,9 @@ export async function updateBoardAnimation(
 ): Promise<void> {
   assertValidId(boardId, 'boardId');
   const path = `boards/${boardId}`;
-  const effect: BoardAnimationEffect = animation.animationEffect === 'fog' ? 'fog' : 'none';
+  const effect: BoardAnimationEffect = BOARD_ANIMATION_EFFECTS.includes(animation.animationEffect)
+    ? animation.animationEffect
+    : 'none';
   const intensity: BoardAnimationIntensity = ['light', 'medium', 'heavy'].includes(animation.animationIntensity)
     ? animation.animationIntensity
     : 'medium';
