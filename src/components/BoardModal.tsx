@@ -23,6 +23,7 @@ import {
   type TaskMessage,
 } from '../types/kanban';
 import { BoardBackgroundModal } from './BoardBackgroundModal';
+import { BoardAnimationSettingsPanel, type BoardAnimationPanelProps } from './BoardAnimationSettings';
 
 interface BoardModalProps {
   uid: string;
@@ -44,6 +45,8 @@ interface BoardModalProps {
   onDeleted: (deletedBoardId: string) => void;
   onRequestClone?: (sourceBoard: Board) => void;
   onOpenAdminBackgrounds?: () => void;
+  /** Board animation settings (edit mode), shown with the background. */
+  animation?: BoardAnimationPanelProps;
   onClose: () => void;
 }
 
@@ -79,6 +82,7 @@ export function BoardModal({
   onDeleted,
   onRequestClone,
   onOpenAdminBackgrounds,
+  animation,
   onClose,
 }: BoardModalProps) {
   const initialCloneSource =
@@ -662,6 +666,12 @@ export function BoardModal({
                   </div>
                 </div>
               </div>
+
+              {animation && (
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3.5">
+                  <BoardAnimationSettingsPanel {...animation} />
+                </div>
+              )}
 
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3.5 space-y-3">
                 <div className="flex items-center justify-between gap-3">

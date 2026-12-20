@@ -17,7 +17,7 @@ export const ANIMATION_OPTIONS: AnimationOption[] = [
     id: 'fog',
     name: 'Billowing fog',
     description:
-      'Fog rolls in from both lower corners, thick at the source and thinning as it sinks.',
+      'Soft billows of smoke roll in from both lower corners, swell, settle on the floor and melt away.',
   },
   {
     id: 'rain',

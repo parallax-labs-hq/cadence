@@ -3,6 +3,7 @@ import { Check, Image as ImageIcon, ImageOff, Settings2, Sparkles, X } from 'luc
 import { resolveSafeBoardBackgroundUrl } from '../lib/boardBackgrounds';
 import { updateBoardAppearance } from '../lib/kanbanService';
 import type { Board, BoardBackground } from '../types/kanban';
+import { BoardAnimationSettingsPanel, type BoardAnimationPanelProps } from './BoardAnimationSettings';
 
 interface BoardBackgroundModalProps {
   board: Board;
@@ -20,6 +21,8 @@ interface BoardBackgroundModalProps {
     surfaceOpacity: number;
   }) => void;
   onOpenAdminBackgrounds?: () => void;
+  /** Board animation settings, shown under the background picker. */
+  animation?: BoardAnimationPanelProps;
   onClose: () => void;
 }
 
@@ -31,6 +34,7 @@ export function BoardBackgroundModal({
   draftValues,
   onApplyDraft,
   onOpenAdminBackgrounds,
+  animation,
   onClose,
 }: BoardBackgroundModalProps) {
   const [selectedUrl, setSelectedUrl] = useState(
@@ -429,6 +433,12 @@ export function BoardBackgroundModal({
               </p>
             )}
           </div>
+
+          {animation && (
+            <div className="pt-5 border-t border-slate-200 dark:border-slate-800">
+              <BoardAnimationSettingsPanel {...animation} />
+            </div>
+          )}
         </div>
 
         <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2.5 shrink-0">

@@ -144,8 +144,11 @@ import {
   updateUserTheme,
   updateBoardAnimation,
 } from './lib/kanbanService';
+import type { BoardAnimationPanelProps } from './components/BoardAnimationSettings';
 import { BoardAnimationLayer } from './components/BoardAnimationLayer';
 import { parseColumnColorToRgb } from './lib/colorUtils';
+import { BackgroundEggLayer } from './components/BackgroundEggLayer';
+import { eggsOnHere, getBackgroundEgg, prefersReducedMotion, setEggsOnHere } from './lib/backgroundEggs';
 import {
   getBoardAnimation,
   isAnimationPausedHere,
@@ -369,6 +372,7 @@ function WorkspaceApp() {
   const filtersMenuRef = useRef<HTMLDivElement | null>(null);
   const boardCanvasRef = useRef<HTMLElement | null>(null);
   const [animationPausedHere, setAnimationPausedHereState] = useState<boolean>(() => isAnimationPausedHere());
+  const [eggsHere, setEggsHereState] = useState<boolean>(() => eggsOnHere());
 
   // Modals & UI drawers
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -1523,6 +1527,31 @@ function WorkspaceApp() {
     await moveTask(toast.boardId, toast.taskId, toast.fromColumnId, toast.fromPosition, true);
   };
 
+  // Board animation lives with the board background (owner: Board Settings; Board
+  // Manager: the Board background button).
+  const activeEgg = getBackgroundEgg(activeBoard?.backgroundImageUrl);
+  const boardAnimationPanel: BoardAnimationPanelProps | undefined = activeBoard
+    ? {
+        boardAnimation: getBoardAnimation(activeBoard),
+        canEditBoardAnimation,
+        onChangeBoardAnimation: handleChangeBoardAnimation,
+        animationPausedHere,
+        animationLowPowerReason: lowPowerReason(),
+        onResumeAnimationHere: handleResumeAnimationHere,
+        primaryAccent: palettes[theme].accent,
+        easterEgg: activeEgg
+          ? {
+              title: activeEgg.title ?? 'built-in animation',
+              onHere: eggsHere,
+              onToggleHere: (on: boolean) => {
+                setEggsOnHere(on);
+                setEggsHereState(on);
+              },
+            }
+          : null,
+      }
+    : undefined;
+
   const themeModal = themeSettingsOpen ? (
     <ThemeSettingsModal
       activeTheme={theme}
@@ -1537,14 +1566,6 @@ function WorkspaceApp() {
       onSwitchTheme={(nextMode) => {
         void handleSetTheme(nextMode);
       }}
-      boardTitle={activeBoard?.title ?? null}
-      boardAnimation={activeBoard ? getBoardAnimation(activeBoard) : null}
-      canEditBoardAnimation={canEditBoardAnimation}
-      onChangeBoardAnimation={handleChangeBoardAnimation}
-      animationPausedHere={animationPausedHere}
-      animationLowPowerReason={lowPowerReason()}
-      primaryAccent={palettes[theme].accent}
-      onResumeAnimationHere={handleResumeAnimationHere}
       onClose={() => setThemeSettingsOpen(false)}
     />
   ) : null;
@@ -1663,6 +1684,15 @@ function WorkspaceApp() {
         const { r, g, b } = parseColumnColorToRgb(c);
         return `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
       });
+  // Built-in easter egg for this background: plays on its own, whatever effect is picked.
+  const eggActive =
+    workspacePage !== 'admin' &&
+    Boolean(activeBoard) &&
+    viewMode === 'board' &&
+    Boolean(safeBoardBackgroundUrl) &&
+    activeEgg !== null &&
+    eggsHere &&
+    !prefersReducedMotion();
 
   const boardCanvasStyle: CSSProperties | undefined =
     workspacePage !== 'admin' && activeBoard && viewMode === 'board' && (safeBoardBackgroundUrl || boardOpacityActive)
@@ -2525,6 +2555,9 @@ function WorkspaceApp() {
           />
         ) : (
         <>
+        {eggActive && activeBoard?.backgroundImageUrl && (
+          <BackgroundEggLayer backgroundUrl={activeBoard.backgroundImageUrl} targetRef={boardCanvasRef} />
+        )}
         {canvasAnimation && (
           <BoardAnimationLayer
             effect={canvasAnimation}
@@ -2550,7 +2583,7 @@ function WorkspaceApp() {
                 } as CSSProperties)
               : boardCanvasStyle
           }
-          className={`cadence-board-canvas flex-1 p-4 sm:p-6 ${canvasAnimation ? 'cadence-anim-on' : ''} ${
+          className={`cadence-board-canvas flex-1 p-4 sm:p-6 ${canvasAnimation || eggActive ? 'cadence-anim-on' : ''} ${
             neonActive ? 'cadence-anim-neon' : ''
           } ${
             activeBoard && viewMode === 'calendar'
@@ -2779,6 +2812,7 @@ function WorkspaceApp() {
           backgrounds={boardBackgrounds}
           canEdit
           isAdmin={false}
+          animation={boardAnimationPanel}
           onClose={() => setManagerBgOpen(false)}
         />
       )}
@@ -2796,6 +2830,11 @@ function WorkspaceApp() {
           isAdmin={isAdmin}
           canCreateBoards={isAdmin || canCreateBoards}
           columns={boardModalState.mode === 'edit' ? columns : undefined}
+          animation={
+            boardModalState.mode === 'edit' && boardModalState.board?.id === activeBoard?.id
+              ? boardAnimationPanel
+              : undefined
+          }
           tasks={boardModalState.mode === 'edit' ? tasks : undefined}
           subtasksByTask={boardModalState.mode === 'edit' ? subtasksByTask : undefined}
           messages={boardModalState.mode === 'edit' ? boardMessages : undefined}

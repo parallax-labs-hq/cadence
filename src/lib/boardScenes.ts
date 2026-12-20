@@ -59,27 +59,46 @@ function glowSprite(rgb: Rgb, size = 64): HTMLCanvasElement {
 }
 
 // ---------------------------------------------------------------------------
-// Billowing fog: pours in from an unseen source just past both lower corners,
-// dense at the corner, swelling and curling, then sinking and thinning out.
-// Tall billows are gone well before mid-screen; the ground layer (front canvas)
-// stops at about 40 to 45% from each side, so the two sides never meet.
+// Billowing fog, modelled on filmed theatrical smoke (milo 2026-12-20):
+// - Smoke is clumps of small round lobes (cauliflower), bright on top and darker
+//   underneath, not soft round blobs.
+// - It surges out of an unseen source well past each lower side (20% off
+//   screen), so only the end of the push shows; lobes slow down hard, keep
+//   swelling as they slow, and roll the way they travel.
+// - It hugs the floor: lobes settle onto it and pile up as they grow.
+// - It dissolves by losing its lumps: lobes melt into wide, faint haze while
+//   thin wisps peel off their tops and drift away.
+// - Now and then a billow blooms up near the edge, mushrooms, and melts fast.
+// Tall parts are gone well before mid-screen; the low haze stops at about 40 to
+// 45% from each side, so the two sides never meet.
 // ---------------------------------------------------------------------------
 
 const FOG = {
-  light: { rate: 2.2, wisps: 0.9, alpha: 0.6, max: 90 },
-  medium: { rate: 3.4, wisps: 1.4, alpha: 0.85, max: 130 },
-  heavy: { rate: 5, wisps: 2, alpha: 1.1, max: 180 },
+  light: { rate: 2.4, sheets: 0.8, alpha: 0.6, max: 150, poof: [9, 14] },
+  medium: { rate: 3.6, sheets: 1.2, alpha: 0.85, max: 210, poof: [7, 11] },
+  heavy: { rate: 5.2, sheets: 1.7, alpha: 1.05, max: 280, poof: [5, 8] },
 } as const;
 
+/** How far past each side (share of width) the unseen source sits. */
+const FOG_SOURCE_OFFSET = 0.2;
+
+type FogKind = 'lobe' | 'haze' | 'sheet' | 'wisp';
+
 interface Puff {
-  layer: 'back' | 'front';
+  kind: FogKind;
+  front: boolean;
   dir: 1 | -1;
   x: number;
   y: number;
   vx: number;
   vy: number;
+  /** Horizontal drag per second: big for the surge, small for haze. */
+  drag: number;
+  r0: number;
+  rMax: number;
+  /** Seconds for the swell to slow (r eases from r0 toward rMax). */
+  swell: number;
   r: number;
-  grow: number;
   age: number;
   life: number;
   alpha: number;
@@ -87,95 +106,195 @@ interface Puff {
   spin: number;
   sprite: number;
   wobble: number;
-  reach: number;
-  /** 0 while falling, rising to 1 as the puff settles and spreads on the floor. */
-  pool: number;
+  /** Seconds until this lobe may shed its next wisp. */
+  shed: number;
 }
 
-function fogSprites(rgb: Rgb): HTMLCanvasElement[] {
-  const [r, g, b] = rgb;
-  const [lr, lg, lb] = lighten(rgb, 0.25);
-  const sprites: HTMLCanvasElement[] = [];
-  for (let v = 0; v < 4; v += 1) {
+function darken([r, g, b]: Rgb, k: number): Rgb {
+  return [Math.round(r * (1 - k)), Math.round(g * (1 - k)), Math.round(b * (1 - k))];
+}
+
+function canvas(size: number): [HTMLCanvasElement, CanvasRenderingContext2D | null] {
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  return [c, c.getContext('2d')];
+}
+
+/** Soften a sprite by shrinking and re-growing it (a blur that works everywhere). */
+function soften(src: HTMLCanvasElement, factor: number): HTMLCanvasElement {
+  const small = document.createElement('canvas');
+  small.width = Math.max(1, Math.round(src.width / factor));
+  small.height = Math.max(1, Math.round(src.height / factor));
+  const sctx = small.getContext('2d');
+  const [out, octx] = canvas(src.width);
+  if (!sctx || !octx) return src;
+  sctx.imageSmoothingQuality = 'high';
+  sctx.drawImage(src, 0, 0, small.width, small.height);
+  octx.imageSmoothingQuality = 'high';
+  octx.drawImage(small, 0, 0, out.width, out.height);
+  return out;
+}
+
+/** Lumpy clumps: many small lobes, lit from above, shadowed underneath. */
+function lobeSprites(rgb: Rgb): HTMLCanvasElement[] {
+  const hi = lighten(rgb, 0.6);
+  const lo = darken(rgb, 0.55);
+  const out: HTMLCanvasElement[] = [];
+  for (let v = 0; v < 6; v += 1) {
     const size = 128;
-    const c = document.createElement('canvas');
-    c.width = size;
-    c.height = size;
-    const ctx = c.getContext('2d');
+    const [c, ctx] = canvas(size);
     if (!ctx) continue;
-    const lumps = 7;
-    for (let i = 0; i < lumps; i += 1) {
-      const ang = (i / lumps) * Math.PI * 2 + v * 0.9 + rand(-0.3, 0.3);
-      const dist = i === 0 ? 0 : rand(10, 26);
-      const cx = size / 2 + Math.cos(ang) * dist;
-      const cy = size / 2 + Math.sin(ang) * dist;
-      const rad = i === 0 ? 46 : rand(22, 36);
-      const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
-      grad.addColorStop(0, `rgba(${lr},${lg},${lb},0.55)`);
-      grad.addColorStop(0.45, `rgba(${r},${g},${b},0.28)`);
-      grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
-      ctx.fillStyle = grad;
+    const lobes: [number, number, number][] = [];
+    const n = 7 + v;
+    for (let i = 0; i < n; i += 1) {
+      // A mound: wide at the bottom, a few lobes stacked on top.
+      const u = Math.random();
+      const cy = size * (0.72 - u * 0.42);
+      const spread = size * (0.36 - u * 0.2);
+      const cx = size / 2 + rand(-spread, spread);
+      const rad = size * rand(0.17, 0.27) * (1 - u * 0.25);
+      lobes.push([cx, cy, rad]);
+    }
+    // Lower lobes first, so the upper ones overlap them and show lumpy edges.
+    lobes.sort((a, b) => b[1] - a[1]);
+    for (const [cx, cy, rad] of lobes) {
+      const g = ctx.createRadialGradient(cx - rad * 0.15, cy - rad * 0.45, rad * 0.05, cx, cy, rad);
+      g.addColorStop(0, rgba(hi, 0.5));
+      g.addColorStop(0.45, rgba(rgb, 0.42));
+      g.addColorStop(0.78, rgba(lo, 0.22));
+      g.addColorStop(1, rgba(lo, 0));
+      ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(cx, cy, rad, 0, Math.PI * 2);
       ctx.fill();
     }
-    sprites.push(c);
+    // Shade the underside of the whole clump.
+    ctx.globalCompositeOperation = 'source-atop';
+    const shade = ctx.createLinearGradient(0, size * 0.35, 0, size * 0.9);
+    shade.addColorStop(0, 'rgba(0,0,0,0)');
+    shade.addColorStop(1, 'rgba(0,0,0,0.45)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, 0, size, size);
+    ctx.globalCompositeOperation = 'source-over';
+    out.push(soften(c, 2.5));
   }
-  return sprites;
+  return out;
 }
 
-export function createFogScene(rgb: Rgb, intensity: BoardAnimationIntensity): Scene {
+/** Wide, faint haze: what a lobe melts into. */
+function hazeSprites(rgb: Rgb): HTMLCanvasElement[] {
+  const out: HTMLCanvasElement[] = [];
+  for (let v = 0; v < 3; v += 1) {
+    const size = 128;
+    const [c, ctx] = canvas(size);
+    if (!ctx) continue;
+    for (let i = 0; i < 5; i += 1) {
+      const cx = size / 2 + rand(-18, 18);
+      const cy = size / 2 + rand(-10, 10);
+      const rad = rand(34, 60);
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
+      g.addColorStop(0, rgba(rgb, 0.2));
+      g.addColorStop(0.6, rgba(rgb, 0.07));
+      g.addColorStop(1, rgba(rgb, 0));
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, size, size);
+    }
+    out.push(c);
+  }
+  return out;
+}
+
+export function createFogScene(
+  rgb: Rgb,
+  intensity: BoardAnimationIntensity,
+  sourceOffset: number = FOG_SOURCE_OFFSET,
+): Scene {
   const cfg = FOG[intensity];
-  const sprites = fogSprites(rgb);
+  const lobeImgs = lobeSprites(rgb);
+  const hazeImgs = hazeSprites(rgb);
   let W = 1;
   let H = 1;
   const puffs: Puff[] = [];
-  const debt = { back: [0, 0], front: [0, 0] };
+  const debt = { lobe: [0, 0], sheet: [0, 0] };
+  const nextPoof = [rand(2, 5), rand(4, 8)];
 
-  const spawn = (layer: 'back' | 'front', side: 0 | 1) => {
+  const edgeX = (side: 0 | 1, inward: number) => (side === 0 ? W * inward : W * (1 - inward));
+
+  const add = (p: Omit<Puff, 'r' | 'age' | 'rot' | 'wobble' | 'shed'> & Partial<Puff>) => {
+    if (puffs.length >= cfg.max) return;
+    puffs.push({ r: p.r0, age: 0, rot: rand(0, Math.PI * 2), wobble: rand(0, Math.PI * 2), shed: rand(0.5, 2), ...p });
+  };
+
+  /** The main bank: lobes surge in from the far source, slow, swell and settle. */
+  const spawnLobe = (side: 0 | 1) => {
     const dir: 1 | -1 = side === 0 ? 1 : -1;
-    const startX = side === 0 ? -W * rand(0.03, 0.09) : W * (1 + rand(0.03, 0.09));
-    if (layer === 'back') {
-      const lift = Math.random(); // 0 = low, 1 = the taller billows
-      puffs.push({
-        layer,
+    const r0 = H * rand(0.05, 0.09);
+    const high = Math.random() ** 2; // most lobes ride low
+    add({
+      kind: 'lobe',
+      front: false,
+      dir,
+      x: edgeX(side, -(sourceOffset + rand(0, 0.06))),
+      y: H * (0.99 - high * 0.2),
+      vx: dir * W * rand(0.15, 0.24),
+      vy: 0,
+      drag: rand(0.3, 0.42),
+      r0,
+      rMax: r0 * rand(2.2, 3.3),
+      swell: rand(2, 3.5),
+      life: rand(9, 14),
+      alpha: rand(0.55, 0.85) * cfg.alpha,
+      spin: 0,
+      sprite: Math.floor(rand(0, lobeImgs.length)),
+    });
+  };
+
+  /** Low, flat haze that spreads along the floor ahead of the bank. */
+  const spawnSheet = (side: 0 | 1, front: boolean) => {
+    const dir: 1 | -1 = side === 0 ? 1 : -1;
+    add({
+      kind: 'sheet',
+      front,
+      dir,
+      x: edgeX(side, -rand(0.02, 0.1)),
+      y: H * rand(0.96, 1.02),
+      vx: dir * W * rand(0.05, 0.085),
+      vy: 0,
+      drag: 0.08,
+      r0: H * rand(0.08, 0.13),
+      rMax: H * rand(0.16, 0.22),
+      swell: 6,
+      life: rand(12, 17),
+      alpha: (front ? rand(0.14, 0.22) : rand(0.3, 0.45)) * cfg.alpha,
+      spin: 0,
+      sprite: Math.floor(rand(0, hazeImgs.length)),
+    });
+  };
+
+  /** A billow that blooms up near the edge, mushrooms, and melts fast. */
+  const spawnPoof = (side: 0 | 1) => {
+    const dir: 1 | -1 = side === 0 ? 1 : -1;
+    const x0 = edgeX(side, rand(0.0, 0.08));
+    const count = Math.floor(rand(7, 11));
+    for (let i = 0; i < count; i += 1) {
+      const r0 = H * rand(0.03, 0.05);
+      add({
+        kind: 'lobe',
+        front: false,
         dir,
-        x: startX,
-        // Pours over an unseen ledge just off screen, then falls to the floor.
-        y: H * (0.88 - lift * 0.5) + rand(-0.03, 0.03) * H,
-        vx: dir * W * rand(0.035, 0.07),
-        vy: -H * rand(0, 0.02),
-        r: H * rand(0.06, 0.11),
-        grow: H * rand(0.018, 0.035),
-        age: 0,
-        life: rand(11, 17),
-        alpha: rand(0.55, 0.9) * cfg.alpha,
-        rot: rand(0, Math.PI * 2),
-        spin: rand(-0.25, 0.25),
-        sprite: Math.floor(rand(0, sprites.length)),
-        wobble: rand(0, Math.PI * 2),
-        reach: rand(0.36, 0.42),
-        pool: 0,
-      });
-    } else {
-      puffs.push({
-        layer,
-        dir,
-        x: startX,
-        y: H * rand(0.95, 1.03),
-        vx: dir * W * rand(0.035, 0.06),
-        vy: rand(-0.004, 0.004) * H,
-        r: H * rand(0.07, 0.12),
-        grow: H * rand(0.008, 0.018),
-        age: 0,
-        life: rand(12, 18),
-        alpha: rand(0.16, 0.26) * cfg.alpha,
-        rot: 0,
+        x: x0 + rand(-0.04, 0.04) * W,
+        y: H * rand(0.94, 1.0),
+        vx: dir * W * rand(0.01, 0.05),
+        vy: -H * rand(0.05, 0.13) * (i < 3 ? 1.4 : 1),
+        drag: rand(0.5, 0.8),
+        r0,
+        rMax: r0 * rand(3, 4.5),
+        swell: rand(1, 1.6),
+        life: rand(3.5, 5.5),
+        alpha: rand(0.6, 0.9) * cfg.alpha,
         spin: 0,
-        sprite: Math.floor(rand(0, sprites.length)),
-        wobble: rand(0, Math.PI * 2),
-        reach: rand(0.4, 0.45),
-        pool: 1,
+        sprite: Math.floor(rand(0, lobeImgs.length)),
       });
     }
   };
@@ -189,78 +308,148 @@ export function createFogScene(rgb: Rgb, intensity: BoardAnimationIntensity): Sc
     },
     step(dt, t) {
       for (const side of [0, 1] as const) {
-        const surge = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t * 0.42 + side * 2.3 + Math.sin(t * 0.13 + side) * 1.5));
-        debt.back[side] += cfg.rate * surge * dt;
-        debt.front[side] += cfg.wisps * dt;
-        while (debt.back[side] >= 1) {
-          debt.back[side] -= 1;
-          if (puffs.length < cfg.max) spawn('back', side);
+        // Surges: the source pushes harder, then eases, at its own rhythm per side.
+        const surge = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * 0.37 + side * 2.3 + Math.sin(t * 0.11 + side) * 1.7));
+        debt.lobe[side] += cfg.rate * surge * dt;
+        debt.sheet[side] += cfg.sheets * dt;
+        while (debt.lobe[side] >= 1) {
+          debt.lobe[side] -= 1;
+          spawnLobe(side);
         }
-        while (debt.front[side] >= 1) {
-          debt.front[side] -= 1;
-          if (puffs.length < cfg.max) spawn('front', side);
+        while (debt.sheet[side] >= 1) {
+          debt.sheet[side] -= 1;
+          spawnSheet(side, Math.random() < 0.35);
+        }
+        nextPoof[side] -= dt;
+        if (nextPoof[side] <= 0) {
+          nextPoof[side] = rand(cfg.poof[0], cfg.poof[1]);
+          spawnPoof(side);
         }
       }
+
+      const floor = H * 1.0;
       for (let i = puffs.length - 1; i >= 0; i -= 1) {
         const p = puffs[i];
         p.age += dt;
-        p.vx *= Math.exp(-0.16 * dt);
-        if (p.layer === 'back') {
-          const floor = H * 0.97;
-          if (p.y < floor) {
-            // Fog is heavier than air: it falls, slowed by drag to a lazy drop.
-            p.vy += H * 0.06 * dt;
-            p.vy = Math.min(p.vy, H * 0.11);
-          } else {
-            // On the floor it stops falling, flattens and spreads sideways.
-            p.y = floor;
-            p.vy = 0;
-            p.pool = Math.min(1, p.pool + dt * 0.8);
-            p.vx += p.dir * W * 0.01 * dt * (1 - p.pool * 0.5);
+        // A slow swirl field nudges everything a little, so no two paths match.
+        const sx = p.x / W;
+        const sy = p.y / H;
+        const swirl =
+          Math.sin(sx * 5.1 + t * 0.31 + p.wobble) * 0.6 +
+          Math.sin(sy * 7.3 - t * 0.27 + p.wobble * 1.7) * 0.5 +
+          Math.sin((sx + sy) * 3.7 + t * 0.19) * 0.4;
+        const k = Math.exp(-p.drag * dt);
+        p.vx *= k;
+        p.vy *= Math.exp(-(p.kind === 'lobe' ? 0.9 : 0.5) * dt);
+        // Swell fast while the push is fresh, then slower and slower.
+        p.r = p.r0 + (p.rMax - p.r0) * (1 - Math.exp(-p.age / p.swell));
+        if (p.kind === 'lobe') {
+          // Heavy smoke settles so its base rests on the floor; growing lobes pile up.
+          const rest = floor - p.r * 0.5;
+          if (p.vy >= 0 || p.y > rest) p.y += (rest - p.y) * (1 - Math.exp(-0.9 * dt));
+          // Rolls the way it travels: the top turns forward.
+          p.rot += (p.vx / Math.max(1, p.r)) * 0.6 * dt;
+          // Wisps peel off the top while the lobe is still dense.
+          p.shed -= dt;
+          if (p.shed <= 0 && p.age < p.life * 0.7 && Math.random() < 0.5) {
+            p.shed = rand(1.2, 3);
+            add({
+              kind: 'wisp',
+              front: false,
+              dir: p.dir,
+              x: p.x + rand(-0.3, 0.3) * p.r,
+              y: p.y - p.r * 0.7,
+              vx: p.vx * 0.5 + p.dir * W * rand(0.005, 0.02),
+              vy: -H * rand(0.01, 0.03),
+              drag: 0.2,
+              r0: p.r * 0.7,
+              rMax: p.r * 1.2,
+              swell: 2,
+              life: rand(2.5, 4),
+              alpha: rand(0.5, 0.8) * cfg.alpha,
+              spin: rand(-0.4, 0.4),
+              sprite: Math.floor(rand(0, hazeImgs.length)),
+            });
+          } else if (p.shed <= 0) {
+            p.shed = rand(1.2, 3);
           }
+        } else {
+          p.rot += p.spin * dt;
         }
-        p.x += p.vx * dt;
-        p.y += p.vy * dt + Math.sin(t * 0.7 + p.wobble) * H * 0.003 * dt;
-        p.r += p.grow * dt * (p.layer === 'back' ? 1 + p.pool * 0.8 : 1);
-        p.rot += p.spin * dt;
+        p.x += (p.vx + Math.cos(swirl * 2.2) * W * 0.004) * dt;
+        p.y += (p.vy + Math.sin(swirl * 2.2) * H * 0.006) * dt;
         const inward = p.dir === 1 ? p.x / W : (W - p.x) / W;
-        if (p.age > p.life || inward > p.reach + 0.02) puffs.splice(i, 1);
+        if (p.age > p.life || inward > 0.5) puffs.splice(i, 1);
       }
     },
     draw(bctx, fctx) {
-      // The unseen source: a dense glow just past each lower side, where the fog pours in.
-      for (const cx of [-W * 0.02, W * 1.02]) {
-        const rad = Math.max(W, H) * 0.32;
-        const grad = bctx.createRadialGradient(cx, H * 0.78, 0, cx, H * 0.85, rad);
-        grad.addColorStop(0, rgba(rgb, 0.5 * cfg.alpha));
-        grad.addColorStop(0.5, rgba(rgb, 0.16 * cfg.alpha));
+      // The unseen source: a dim glow just past each lower side.
+      for (const cx of [-W * (0.04 + sourceOffset * 0.4), W * (1.04 + sourceOffset * 0.4)]) {
+        const rad = Math.max(W, H) * 0.3;
+        const grad = bctx.createRadialGradient(cx, H * 1.02, 0, cx, H * 1.02, rad);
+        grad.addColorStop(0, rgba(rgb, 0.35 * cfg.alpha));
+        grad.addColorStop(0.5, rgba(rgb, 0.1 * cfg.alpha));
         grad.addColorStop(1, rgba(rgb, 0));
         bctx.fillStyle = grad;
         bctx.fillRect(0, 0, W, H);
       }
-      for (const p of puffs) {
+      // Higher puffs first, so the low, dense ones sit in front.
+      const order = puffs.slice().sort((a, b) => a.y - b.y);
+      for (const p of order) {
         const inward = p.dir === 1 ? p.x / W : (W - p.x) / W;
-        const fadeIn = smoothstep(0, 1.2, p.age);
-        const fadeOut = 1 - smoothstep(p.life * 0.65, p.life, p.age);
-        // Still-falling fog gives out sooner, so the tall parts never near the middle.
-        const reach = p.layer === 'back' ? p.reach * (0.72 + 0.28 * p.pool) : p.reach;
-        const travel = 1 - smoothstep(reach * 0.45, reach, inward);
-        const a = p.alpha * fadeIn * fadeOut * travel;
-        if (a <= 0.004) continue;
-        const ctx = p.layer === 'back' ? bctx : fctx;
-        ctx.globalAlpha = Math.min(1, a);
-        ctx.save();
-        ctx.translate(p.x, p.y);
-        if (p.layer === 'front') {
-          ctx.scale(2.6, 0.34);
+        // Tall parts give out well before mid-screen; low haze may reach ~42%.
+        const height = (H - p.y) / H;
+        const reach = 0.43 - 0.2 * smoothstep(0.08, 0.3, height);
+        const travel = 1 - smoothstep(reach * 0.5, reach, inward);
+        const fadeIn = smoothstep(0, p.kind === 'wisp' ? 0.4 : 1, p.age);
+        const life = p.age / p.life;
+        const ctx = p.front ? fctx : bctx;
+        if (p.kind === 'lobe') {
+          // Dissolve: the lumps fade out while the same smoke spreads as haze.
+          const melt = smoothstep(0.35, 0.9, life);
+          const gone = 1 - smoothstep(0.75, 1, life);
+          const a = p.alpha * fadeIn * travel * gone;
+          if (a <= 0.004) continue;
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          const lump = a * (1 - melt);
+          if (lump > 0.004) {
+            ctx.globalAlpha = Math.min(1, lump);
+            ctx.save();
+            if (p.dir === -1) ctx.scale(-1, 1);
+            ctx.rotate(Math.sin(p.rot) * 0.25);
+            ctx.drawImage(lobeImgs[p.sprite], -p.r, -p.r * 1.1, p.r * 2, p.r * 2);
+            ctx.restore();
+          }
+          const haze = a * melt * 0.7;
+          if (haze > 0.004) {
+            const hr = p.r * (1.3 + melt * 0.8);
+            ctx.globalAlpha = Math.min(1, haze);
+            ctx.scale(1.4, 0.8);
+            ctx.drawImage(hazeImgs[p.sprite % hazeImgs.length], -hr, -hr, hr * 2, hr * 2);
+          }
+          ctx.restore();
+        } else if (p.kind === 'sheet') {
+          const a = p.alpha * fadeIn * travel * (1 - smoothstep(0.6, 1, life));
+          if (a <= 0.004) continue;
+          ctx.globalAlpha = Math.min(1, a);
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.scale(2.8, 0.36);
+          ctx.drawImage(hazeImgs[p.sprite], -p.r, -p.r, p.r * 2, p.r * 2);
+          ctx.restore();
         } else {
-          // Falling puffs stretch a little downward; pooled ones flatten out.
-          const fall = Math.min(1, Math.max(0, p.vy) / (H * 0.11));
-          ctx.scale(1 + p.pool * 0.9 - fall * 0.1, 1 - p.pool * 0.5 + fall * 0.25);
-          ctx.rotate(p.rot * (1 - p.pool));
+          const a = p.alpha * fadeIn * travel * (1 - smoothstep(0.3, 1, life));
+          if (a <= 0.004) continue;
+          ctx.globalAlpha = Math.min(1, a);
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          // A thin curl of haze, leaning the way it drifts and stretching as it rises.
+          ctx.rotate(p.dir * (0.35 + Math.sin(p.rot) * 0.3));
+          ctx.scale(0.45, 1.2 + life * 0.6);
+          ctx.drawImage(hazeImgs[p.sprite], -p.r, -p.r, p.r * 2, p.r * 2);
+          ctx.restore();
         }
-        ctx.drawImage(sprites[p.sprite], -p.r, -p.r, p.r * 2, p.r * 2);
-        ctx.restore();
       }
       bctx.globalAlpha = 1;
       fctx.globalAlpha = 1;
