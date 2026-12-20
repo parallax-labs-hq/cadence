@@ -37,6 +37,7 @@ const KNOWN_ASSET_LABELS: Record<string, string> = {
   'ap-sec_rain-racks': 'AP Cybersecurity Rain Racks',
   'ap-sec_lock-vault': 'AP Cybersecurity Lock Vault',
   'ap-sec_soc-wall': 'AP Cybersecurity SOC Wall',
+  'ap-sec_neon-sign': 'AP Cybersecurity Neon Sign',
   'pathway_three-courses': 'Pathway: All Three Courses',
   'cadence_card-lanes': 'Cadence Card Lanes',
 };
