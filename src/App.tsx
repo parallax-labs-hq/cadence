@@ -1540,10 +1540,10 @@ function WorkspaceApp() {
         animationLowPowerReason: lowPowerReason(),
         onResumeAnimationHere: handleResumeAnimationHere,
         primaryAccent: palettes[theme].accent,
-        filesAvailable: backgroundSupportsFiles(activeBoard.backgroundImageUrl),
-        easterEgg: activeEgg
+        filesAvailable: false,
+        easterEgg: activeEgg || backgroundSupportsFiles(activeBoard.backgroundImageUrl)
           ? {
-              title: activeEgg.title ?? 'built-in animation',
+              title: activeEgg?.title ?? 'Rising files',
               onHere: eggsHere,
               onToggleHere: (on: boolean) => {
                 setEggsOnHere(on);
@@ -1698,6 +1698,28 @@ function WorkspaceApp() {
     activeEgg !== null &&
     eggsHere &&
     !prefersReducedMotion();
+
+  // Rising files is built into the Cadence background (milo 2026-12-21: "pre baked
+  // into that pic"): it plays on its own there, like an easter egg, and uses the
+  // same per-device easter egg switch.
+  const builtInFilesActive =
+    workspacePage !== 'admin' &&
+    Boolean(activeBoard) &&
+    viewMode === 'board' &&
+    backgroundSupportsFiles(safeBoardBackgroundUrl) &&
+    canvasAnimation !== 'files' &&
+    eggsHere &&
+    !prefersReducedMotion();
+  const builtInFilesColors = builtInFilesActive
+    ? [...columns]
+        .sort((a, b) => a.position - b.position)
+        .map((col) => [...(col.colorRules ?? [])].sort((a, b) => a.threshold - b.threshold)[0]?.color)
+        .filter((c): c is string => typeof c === 'string' && c.length > 0)
+        .map((c) => {
+          const { r, g, b } = parseColumnColorToRgb(c);
+          return `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+        })
+    : [];
 
   const boardCanvasStyle: CSSProperties | undefined =
     workspacePage !== 'admin' && activeBoard && viewMode === 'board' && (safeBoardBackgroundUrl || boardOpacityActive)
@@ -2563,6 +2585,20 @@ function WorkspaceApp() {
         {eggActive && activeBoard?.backgroundImageUrl && (
           <BackgroundEggLayer backgroundUrl={activeBoard.backgroundImageUrl} targetRef={boardCanvasRef} />
         )}
+        {builtInFilesActive && (
+          <BoardAnimationLayer
+            effect="files"
+            targetRef={boardCanvasRef}
+            color={palettes[theme].accent}
+            columnColors={builtInFilesColors}
+            intensity="medium"
+            watchSpeed
+            onTooSlow={() => {
+              setEggsOnHere(false);
+              setEggsHereState(false);
+            }}
+          />
+        )}
         {canvasAnimation && (
           <BoardAnimationLayer
             effect={canvasAnimation}
@@ -2588,7 +2624,7 @@ function WorkspaceApp() {
                 } as CSSProperties)
               : boardCanvasStyle
           }
-          className={`cadence-board-canvas flex-1 p-4 sm:p-6 ${canvasAnimation || eggActive ? 'cadence-anim-on' : ''} ${
+          className={`cadence-board-canvas flex-1 p-4 sm:p-6 ${canvasAnimation || eggActive || builtInFilesActive ? 'cadence-anim-on' : ''} ${
             neonActive ? 'cadence-anim-neon' : ''
           } ${
             activeBoard && viewMode === 'calendar'
