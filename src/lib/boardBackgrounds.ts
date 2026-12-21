@@ -34,6 +34,7 @@ const KNOWN_ASSET_LABELS: Record<string, string> = {
   'ap-net_world-map': 'AP Networking World Map',
   'ap-net_network-wall': 'AP Networking Network Wall',
   'ap-net_glass-racks': 'AP Networking Glass Racks',
+  'ap-net_lightning-title': 'AP Networking Lightning Title',
   'ap-sec_rain-racks': 'AP Cybersecurity Rain Racks',
   'ap-sec_lock-vault': 'AP Cybersecurity Lock Vault',
   'ap-sec_soc-wall': 'AP Cybersecurity SOC Wall',

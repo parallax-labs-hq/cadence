@@ -44,8 +44,42 @@ const rand = (a: number, b: number) => a + Math.random() * (b - a);
 // ---------- behaviors ----------
 
 interface Driver {
-  /** Light level 0..1 at time t (seconds). */
-  level: (t: number) => number;
+  /** Light level 0..1 at time t (seconds). `real` is the scene time when t is a
+   *  delayed time (a layer with `delay` reads its group's clock a little late). */
+  level: (t: number, real?: number) => number;
+}
+
+/** When the runs of a timed layer (flash, sweep, arc) start. Layers with the same sync
+ *  id share one clock, so a lightning strike and the crawl it sets off stay together,
+ *  and a layer's `delay` shifts its run later without changing the clock. */
+interface Clock {
+  advance: (t: number) => void;
+  /** Seconds since the run covering time t started, or null between runs. */
+  since: (t: number, len: number) => number | null;
+}
+
+function makeClock(every: [number, number], len: number, start: number): Clock {
+  let next = start + rand(every[0] * 0.25, every[0] * 0.6);
+  let seen = -Infinity;
+  const starts: number[] = [];
+  return {
+    advance: (t) => {
+      if (t <= seen) return;
+      seen = t;
+      while (t >= next) {
+        starts.push(next);
+        if (starts.length > 6) starts.shift();
+        next += len + rand(every[0], every[1]);
+      }
+    },
+    since: (t, l) => {
+      for (let i = starts.length - 1; i >= 0; i -= 1) {
+        const tt = t - starts[i];
+        if (tt >= 0 && tt < l) return tt;
+      }
+      return null;
+    },
+  };
 }
 
 type Segment = [duration: number, level: number];
@@ -76,7 +110,7 @@ function patternLevel(pattern: Segment[], tt: number, fade: number): number | nu
   return null;
 }
 
-function makeDriver(b: EggBehavior, start: number): Driver {
+function makeDriver(b: EggBehavior, start: number, clock?: Clock): Driver {
   const first = (every: [number, number]) => start + rand(every[0] * 0.25, every[0] * 0.6);
   switch (b.kind) {
     case 'flicker': {
@@ -104,28 +138,21 @@ function makeDriver(b: EggBehavior, start: number): Driver {
     }
     case 'flash': {
       // Off most of the time; now and then plays an on/off pattern (headlights, hazards).
-      let next = first(b.every);
-      let at = -1;
       const total = b.pattern.reduce((s, d) => s + d, 0);
       const edge = b.edge ?? 0.03;
+      const sched = clock ?? makeClock(b.every, total, start);
       return {
-        level: (t) => {
-          if (at < 0 && t >= next) at = t;
-          if (at >= 0) {
-            let tt = t - at;
-            if (tt >= total) {
-              at = -1;
-              next = t + rand(b.every[0], b.every[1]);
-              return 0;
+        level: (t, real = t) => {
+          sched.advance(real);
+          let tt = sched.since(t, total);
+          if (tt === null) return 0;
+          for (let i = 0; i < b.pattern.length; i += 1) {
+            const d = b.pattern[i];
+            if (tt < d) {
+              if (i % 2 === 1) return 0;
+              return Math.min(1, tt / edge, (d - tt) / edge) * (b.peak ?? 1);
             }
-            for (let i = 0; i < b.pattern.length; i += 1) {
-              const d = b.pattern[i];
-              if (tt < d) {
-                if (i % 2 === 1) return 0;
-                return Math.min(1, tt / edge, (d - tt) / edge) * (b.peak ?? 1);
-              }
-              tt -= d;
-            }
+            tt -= d;
           }
           return 0;
         },
@@ -137,21 +164,16 @@ function makeDriver(b: EggBehavior, start: number): Driver {
         level: (t) => b.min + (b.max - b.min) * (0.5 - 0.5 * Math.cos((t * 2 * Math.PI) / b.period + ph)),
       };
     }
-    case 'sweep': {
-      // A pulse of light travels along the layer every so often (energy running up wires).
-      let next = first(b.every);
-      let at = -1;
+    case 'sweep':
+    case 'arc': {
+      // Something travels along the layer now and then (energy up wires, lightning
+      // crawling over letters). The level is the run's progress 0..1, or -1 between runs.
+      const sched = clock ?? makeClock(b.every, b.dur, start);
       return {
-        level: (t) => {
-          if (at < 0 && t >= next) at = t;
-          if (at < 0) return -1;
-          const u = (t - at) / b.dur;
-          if (u >= 1) {
-            at = -1;
-            next = t + rand(b.every[0], b.every[1]);
-            return -1;
-          }
-          return u;
+        level: (t, real = t) => {
+          sched.advance(real);
+          const tt = sched.since(t, b.dur);
+          return tt === null ? -1 : tt / b.dur;
         },
       };
     }
@@ -183,6 +205,121 @@ interface LoadedLayer {
   carry?: number;
   revAt?: number;
   revNext?: number;
+  // arc: path length so far at each point, and the current jagged bolt
+  cum?: number[];
+  bolt?: { at: number; main: [number, number][]; forks: [number, number][][]; flick: number };
+}
+
+type ArcBehavior = Extract<EggBehavior, { kind: 'arc' }>;
+
+/** Point at distance s along a polyline (image coords) and the unit normal there. */
+function along(path: [number, number][], cum: number[], s: number): [number, number, number, number] {
+  let i = 1;
+  while (i < path.length - 1 && cum[i] < s) i += 1;
+  const [x0, y0] = path[i - 1];
+  const [x1, y1] = path[i];
+  const seg = cum[i] - cum[i - 1] || 1;
+  const k = Math.max(0, Math.min(1, (s - cum[i - 1]) / seg));
+  const nx = -(y1 - y0) / seg;
+  const ny = (x1 - x0) / seg;
+  return [x0 + (x1 - x0) * k, y0 + (y1 - y0) * k, nx, ny];
+}
+
+function buildBolt(b: ArcBehavior, cum: number[], from: number, to: number) {
+  const step = b.step ?? 7;
+  const amp = b.amp ?? 6;
+  const main: [number, number][] = [];
+  let off = 0;
+  const n = Math.max(2, Math.ceil((to - from) / step));
+  for (let i = 0; i <= n; i += 1) {
+    const s = from + ((to - from) * i) / n;
+    const [x, y, nx, ny] = along(b.path, cum, s);
+    // Pinned near both ends, jagged in between.
+    const taper = Math.min(1, i / 3, (n - i) / 2);
+    off = off * 0.45 + rand(-amp, amp);
+    main.push([x + nx * off * taper, y + ny * off * taper]);
+  }
+  const forks: [number, number][][] = [];
+  const nf = Math.floor(rand(0, (b.forks ?? 2) + 1));
+  for (let f = 0; f < nf && main.length > 4; f += 1) {
+    const k = Math.floor(rand(1, main.length - 2));
+    let [x, y] = main[k];
+    const [, , nx, ny] = along(b.path, cum, from + ((to - from) * k) / n);
+    const side = Math.random() < 0.6 ? -1 : 1; // mostly up, off the tops of the letters
+    const pts: [number, number][] = [[x, y]];
+    const segs = Math.floor(rand(2, 5));
+    for (let j = 0; j < segs; j += 1) {
+      const len = rand(6, 16);
+      x += nx * side * len + rand(-len, len) * 0.7;
+      y += ny * side * len + rand(-len, len) * 0.7;
+      pts.push([x, y]);
+    }
+    forks.push(pts);
+  }
+  return { main, forks, flick: rand(0.6, 1) };
+}
+
+function drawArc(
+  ctx: CanvasRenderingContext2D,
+  L: LoadedLayer,
+  b: ArcBehavior,
+  u: number,
+  t: number,
+  scale: number,
+  ox: number,
+  oy: number,
+) {
+  if (u < 0) {
+    L.bolt = undefined;
+    return;
+  }
+  if (!L.cum) {
+    const cum = [0];
+    for (let i = 1; i < b.path.length; i += 1) {
+      cum.push(cum[i - 1] + Math.hypot(b.path[i][0] - b.path[i - 1][0], b.path[i][1] - b.path[i - 1][1]));
+    }
+    L.cum = cum;
+  }
+  const cum = L.cum;
+  const total = cum[cum.length - 1];
+  // The head runs from the start to past the end, so the tail leaves cleanly.
+  const head = u * (total + b.reach);
+  const from = Math.max(0, head - b.reach);
+  const to = Math.min(total, head);
+  if (to - from < 2) return;
+  if (!L.bolt || t - L.bolt.at >= (b.jitter ?? 0.06) || t < L.bolt.at) {
+    L.bolt = { at: t, ...buildBolt(b, cum, from, to) };
+  }
+  const bolt = L.bolt;
+  const fade = (b.peak ?? 1) * Math.min(1, u / 0.04, (1 - u) / 0.06) * bolt.flick;
+  if (fade <= 0.01) return;
+  const w = b.width ?? 1.6;
+  const stroke = (pts: [number, number][], lw: number, color: string, alpha: number) => {
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(0.5, lw * scale);
+    ctx.beginPath();
+    pts.forEach(([x, y], i) => {
+      const X = ox + x * scale;
+      const Y = oy + y * scale;
+      if (i === 0) ctx.moveTo(X, Y);
+      else ctx.lineTo(X, Y);
+    });
+    ctx.stroke();
+  };
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const pts of [bolt.main, ...bolt.forks]) {
+    const thin = pts === bolt.main ? 1 : 0.55;
+    stroke(pts, w * 5 * thin, b.color, 0.16 * fade);
+    stroke(pts, w * 2 * thin, b.color, 0.55 * fade);
+    stroke(pts, w * 0.7 * thin, '#ffffff', 0.9 * fade);
+  }
+  // A hot spot where the crawl is.
+  const [hx, hy] = bolt.main[bolt.main.length - 1];
+  const R = w * 14 * scale;
+  ctx.globalAlpha = 0.9 * fade;
+  ctx.drawImage(lightSprite(b.color), ox + hx * scale - R, oy + hy * scale - R, R * 2, R * 2);
 }
 
 const puffCache = new Map<string, HTMLCanvasElement>();
@@ -238,6 +375,15 @@ export interface EggScene {
 
 export function createEggScene(stem: string, spec: EggSpecData, startAt = 0): EggScene {
   const shared = new Map<string, Driver>();
+  // Timed layers (flash, sweep, arc) in a sync group share a clock; its run length
+  // covers the longest layer in the group, delay included.
+  const clocks = new Map<string, Clock>();
+  const runLen = (l: EggLayerData): number => {
+    const b = l.behavior;
+    const len = b.kind === 'flash' ? b.pattern.reduce((s, d) => s + d, 0) : b.kind === 'sweep' || b.kind === 'arc' ? b.dur : 0;
+    return len + (l.delay ?? 0);
+  };
+  const isTimed = (l: EggLayerData) => l.behavior.kind === 'flash' || l.behavior.kind === 'sweep' || l.behavior.kind === 'arc';
   const layers: LoadedLayer[] = spec.layers.map((data) => {
     let img: HTMLImageElement | null = null;
     if (data.image) {
@@ -249,7 +395,17 @@ export function createEggScene(stem: string, spec: EggSpecData, startAt = 0): Eg
       }
     }
     // Layers with the same sync id share one driver, so they go off together.
-    let driver = data.sync ? shared.get(data.sync) : undefined;
+    let driver = data.sync && !isTimed(data) ? shared.get(data.sync) : undefined;
+    if (!driver && data.sync && isTimed(data) && 'every' in data.behavior) {
+      const sync = data.sync;
+      let clock = clocks.get(sync);
+      if (!clock) {
+        const group = spec.layers.filter((l) => l.sync === sync && isTimed(l));
+        clock = makeClock(data.behavior.every, Math.max(...group.map(runLen)), startAt);
+        clocks.set(sync, clock);
+      }
+      driver = makeDriver(data.behavior, startAt, clock);
+    }
     if (!driver) {
       driver = makeDriver(data.behavior, startAt);
       if (data.sync) shared.set(data.sync, driver);
@@ -361,9 +517,13 @@ export function createEggScene(stem: string, spec: EggSpecData, startAt = 0): Eg
           }
           continue;
         }
+        if (d.behavior.kind === 'arc') {
+          drawArc(ctx, L, d.behavior, L.driver.level(t - (d.delay ?? 0), t), t, scale, ox, oy);
+          continue;
+        }
         if (d.behavior.kind === 'sweep') {
           const b = d.behavior;
-          const u = L.driver.level(t);
+          const u = L.driver.level(t - (d.delay ?? 0), t);
           if (u < 0 || !L.img || !L.img.complete || !d.box) continue;
           const [bx, by, bw, bh] = d.box;
           // Band position in layer pixels, from `from` to `to` (image coords), padded so
@@ -462,7 +622,7 @@ export function createEggScene(stem: string, spec: EggSpecData, startAt = 0): Eg
           continue;
         }
         if (!L.img || !L.img.complete || !d.box) continue;
-        const v = L.driver.level(t) * (d.strength ?? 1);
+        const v = L.driver.level(t - (d.delay ?? 0), t) * (d.strength ?? 1);
         if (v <= 0.002) continue;
         const [bx, by, bw, bh] = d.box;
         ctx.globalAlpha = Math.min(1, v);
