@@ -137,8 +137,29 @@ function makeDriver(b: EggBehavior, start: number): Driver {
         level: (t) => b.min + (b.max - b.min) * (0.5 - 0.5 * Math.cos((t * 2 * Math.PI) / b.period + ph)),
       };
     }
+    case 'sweep': {
+      // A pulse of light travels along the layer every so often (energy running up wires).
+      let next = first(b.every);
+      let at = -1;
+      return {
+        level: (t) => {
+          if (at < 0 && t >= next) at = t;
+          if (at < 0) return -1;
+          const u = (t - at) / b.dur;
+          if (u >= 1) {
+            at = -1;
+            next = t + rand(b.every[0], b.every[1]);
+            return -1;
+          }
+          return u;
+        },
+      };
+    }
     case 'twinkle':
     case 'switch':
+    case 'dull':
+    case 'smoke':
+    case 'cutout':
       return { level: () => 1 }; // per-point timing lives in the layer itself
   }
 }
@@ -154,6 +175,34 @@ interface LoadedLayer {
   nextSpawn?: number;
   // switch state: per point, on/off and when it next flips
   sw?: { on: boolean; at: number; next: number }[];
+  // sweep: scratch canvas for the masked band
+  buf?: HTMLCanvasElement;
+  // smoke: live puffs (image coords) and timing
+  puffs?: { x: number; y: number; vx: number; vy: number; born: number; life: number; r0: number; r1: number }[];
+  lastT?: number;
+  carry?: number;
+  revAt?: number;
+  revNext?: number;
+}
+
+const puffCache = new Map<string, HTMLCanvasElement>();
+function puffSprite(color: string): HTMLCanvasElement {
+  let c = puffCache.get(color);
+  if (c) return c;
+  c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const x = c.getContext('2d');
+  if (x) {
+    const g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+    g.addColorStop(0, color);
+    g.addColorStop(0.45, color + 'aa');
+    g.addColorStop(1, color + '00');
+    x.fillStyle = g;
+    x.fillRect(0, 0, 128, 128);
+  }
+  puffCache.set(color, c);
+  return c;
 }
 
 const spriteCache = new Map<string, HTMLCanvasElement>();
@@ -225,7 +274,13 @@ export function createEggScene(stem: string, spec: EggSpecData, startAt = 0): Eg
       ox = (W - spec.width * scale) / 2;
       oy = (H - spec.height * scale) / 2;
     },
-    usesShade: spec.layers.some((l) => l.behavior.kind === 'switch' && (l.behavior.dim ?? 0) > 0),
+    usesShade: spec.layers.some(
+      (l) =>
+        l.behavior.kind === 'dull' ||
+        l.behavior.kind === 'smoke' ||
+        l.behavior.kind === 'cutout' ||
+        (l.behavior.kind === 'switch' && (l.behavior.dim ?? 0) > 0),
+    ),
     draw: (ctx, t, shade) => {
       if (shade) {
         shade.setTransform(px, 0, 0, px, 0, 0);
@@ -239,6 +294,118 @@ export function createEggScene(stem: string, spec: EggSpecData, startAt = 0): Eg
       ctx.globalCompositeOperation = 'lighter';
       for (const L of layers) {
         const d = L.data;
+        if (d.behavior.kind === 'smoke') {
+          const b = d.behavior;
+          const puffs = (L.puffs ??= []);
+          const dt = Math.min(0.25, Math.max(0, t - (L.lastT ?? t)));
+          L.lastT = t;
+          if (L.revNext === undefined) L.revNext = t + (b.rev ? rand(b.rev.every[0] * 0.3, b.rev.every[0]) : 1e9);
+          if (b.rev && t >= L.revNext) {
+            L.revAt = t;
+            L.revNext = t + rand(b.rev.every[0], b.rev.every[1]);
+          }
+          const revving = b.rev && L.revAt !== undefined && t - L.revAt < b.rev.dur;
+          let n = (L.carry ?? 0) + b.rate * (revving && b.rev ? b.rev.mult : 1) * dt;
+          while (n >= 1) {
+            n -= 1;
+            let pick = Math.random();
+            let src = b.sources[0];
+            for (const s2 of b.sources) {
+              src = s2;
+              pick -= s2.share;
+              if (pick <= 0) break;
+            }
+            puffs.push({
+              x: src.x + rand(-src.spread, src.spread),
+              y: src.y + rand(-3, 3),
+              vx: rand(src.vx[0], src.vx[1]),
+              vy: rand(src.vy[0], src.vy[1]),
+              born: t,
+              life: rand(b.life[0], b.life[1]),
+              r0: b.size[0] * rand(0.7, 1.2),
+              r1: b.size[1] * rand(0.6, 1.25),
+            });
+          }
+          L.carry = n;
+          L.puffs = puffs.filter((p) => t - p.born < p.life && t >= p.born);
+          if (!shade) continue;
+          const spr = puffSprite(b.color);
+          for (const p of L.puffs) {
+            const age = t - p.born;
+            const u = age / p.life;
+            // Slows down as it spreads; the wind pushes it gently back.
+            const k = (1 - Math.exp(-age * 0.8)) / 0.8;
+            const x = p.x + p.vx * k + (b.wind ?? 0) * age;
+            const y = p.y + p.vy * k - 4 * age;
+            const r = (p.r0 + (p.r1 - p.r0) * Math.sqrt(u)) * scale;
+            shade.globalAlpha = b.alpha * Math.min(1, u / 0.12) * (1 - u) ** 1.6;
+            shade.drawImage(spr, ox + x * scale - r, oy + y * scale - r, r * 2, r * 2);
+          }
+          continue;
+        }
+        if (d.behavior.kind === 'cutout') {
+          if (shade && L.img && L.img.complete && d.box) {
+            const [bx, by, bw, bh] = d.box;
+            shade.globalAlpha = 1;
+            shade.drawImage(L.img, ox + bx * scale, oy + by * scale, bw * scale, bh * scale);
+          }
+          continue;
+        }
+        if (d.behavior.kind === 'dull') {
+          // Tone the art's own neon down (never edits the image: a soft dark veil on the
+          // shade canvas), so the light layer going off makes a bigger difference.
+          if (shade && L.img && L.img.complete && d.box) {
+            const [bx, by, bw, bh] = d.box;
+            shade.globalAlpha = d.behavior.amount;
+            shade.drawImage(L.img, ox + bx * scale, oy + by * scale, bw * scale, bh * scale);
+          }
+          continue;
+        }
+        if (d.behavior.kind === 'sweep') {
+          const b = d.behavior;
+          const u = L.driver.level(t);
+          if (u < 0 || !L.img || !L.img.complete || !d.box) continue;
+          const [bx, by, bw, bh] = d.box;
+          // Band position in layer pixels, from `from` to `to` (image coords), padded so
+          // the band starts and ends fully outside the wires.
+          const fx = b.from[0] - bx;
+          const fy = b.from[1] - by;
+          const dx = b.to[0] - b.from[0];
+          const dy = b.to[1] - b.from[1];
+          const len = Math.hypot(dx, dy) || 1;
+          const nx = dx / len;
+          const ny = dy / len;
+          const pos = -b.band + u * (len + 2 * b.band);
+          const cx = fx + nx * pos;
+          const cy = fy + ny * pos;
+          if (!L.buf) L.buf = document.createElement('canvas');
+          const buf = L.buf;
+          const nw = L.img.naturalWidth || bw;
+          const nh = L.img.naturalHeight || bh;
+          if (buf.width !== nw || buf.height !== nh) {
+            buf.width = nw;
+            buf.height = nh;
+          }
+          const bctx = buf.getContext('2d');
+          if (!bctx) continue;
+          const k = nw / bw; // layer file pixels per image pixel
+          bctx.globalCompositeOperation = 'source-over';
+          bctx.clearRect(0, 0, nw, nh);
+          bctx.drawImage(L.img, 0, 0);
+          bctx.globalCompositeOperation = 'destination-in';
+          const g = bctx.createLinearGradient(
+            (cx - nx * b.band) * k, (cy - ny * b.band) * k, (cx + nx * b.band) * k, (cy + ny * b.band) * k,
+          );
+          g.addColorStop(0, 'rgba(0,0,0,0)');
+          g.addColorStop(0.5, 'rgba(0,0,0,1)');
+          g.addColorStop(1, 'rgba(0,0,0,0)');
+          bctx.fillStyle = g;
+          bctx.fillRect(0, 0, nw, nh);
+          // Fade in at the start and out at the end of the run.
+          ctx.globalAlpha = (b.peak ?? 1) * Math.min(1, u / 0.12, (1 - u) / 0.15);
+          ctx.drawImage(buf, ox + bx * scale, oy + by * scale, bw * scale, bh * scale);
+          continue;
+        }
         if (d.behavior.kind === 'switch' && d.points) {
           const b = d.behavior;
           const fade = b.fade ?? 0.12;
