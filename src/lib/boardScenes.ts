@@ -876,15 +876,18 @@ const FILES = {
   heavy: { count: 60, alpha: 1 },
 } as const;
 
-/** Shafts in background-image fractions: base (x0, y0) to ceiling (x1, y1). */
-const FILE_LANES: Array<[number, number, number, number]> = [
-  [0.1, 0.44, 0.22, 0.0],
-  [0.25, 0.64, 0.35, 0.02],
-  [0.42, 0.82, 0.44, 0.1],
-  [0.56, 0.82, 0.55, 0.1],
-  [0.68, 0.76, 0.65, 0.05],
-  [0.86, 0.7, 0.75, 0.02],
-  [0.98, 0.56, 0.92, 0.0],
+/**
+ * Light shafts in background-image fractions, measured on the 2560 x 1280 art:
+ * base (x0, y0) to ceiling (x1, y1) along each shaft's center line, plus the
+ * shaft's half width at the base and at the ceiling. Shafts hidden behind the
+ * hooded figure or cut by the frame edge are left out.
+ */
+const FILE_LANES: Array<[number, number, number, number, number, number]> = [
+  [0.3, 0.6, 0.355, 0.04, 0.014, 0.01],
+  [0.43, 0.84, 0.445, 0.08, 0.017, 0.014],
+  [0.574, 0.84, 0.556, 0.08, 0.017, 0.014],
+  [0.705, 0.72, 0.655, 0.04, 0.016, 0.012],
+  [0.88, 0.66, 0.785, 0.05, 0.02, 0.014],
 ];
 const FILE_ART_ASPECT = 2; // cadence_card-lanes.webp is 2560 x 1280
 
@@ -914,33 +917,33 @@ function fileSprite(rgb: Rgb): HTMLCanvasElement {
     ctx.quadraticCurveTo(x, y, x + 3, y);
     ctx.closePath();
   };
-  // Soft glow behind the glass
-  ctx.shadowColor = rgba(rgb, 0.9);
-  ctx.shadowBlur = 9;
+  // Colored glow, like the art's lit glass cards
+  ctx.shadowColor = rgba(rgb, 1);
+  ctx.shadowBlur = 10;
   outline();
   const g = ctx.createLinearGradient(x, y, x + w, y + h);
-  g.addColorStop(0, rgba(hi, 0.42));
-  g.addColorStop(0.5, rgba(rgb, 0.16));
-  g.addColorStop(1, rgba(rgb, 0.3));
+  g.addColorStop(0, rgba(hi, 0.55));
+  g.addColorStop(0.45, rgba(rgb, 0.28));
+  g.addColorStop(1, rgba(rgb, 0.45));
   ctx.fillStyle = g;
   ctx.fill();
   ctx.shadowBlur = 0;
-  ctx.lineWidth = 1.4;
-  ctx.strokeStyle = rgba(hi, 0.95);
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = rgba(lighten(rgb, 0.75), 1);
   ctx.stroke();
   // Folded corner
   ctx.beginPath();
   ctx.moveTo(x + w - fold, y);
   ctx.lineTo(x + w - fold, y + fold);
   ctx.lineTo(x + w, y + fold);
-  ctx.strokeStyle = rgba(hi, 0.8);
-  ctx.lineWidth = 1;
+  ctx.strokeStyle = rgba(lighten(rgb, 0.75), 0.9);
+  ctx.lineWidth = 1.1;
   ctx.stroke();
-  // Text lines
-  ctx.fillStyle = rgba(hi, 0.7);
+  // Text lines, bright like the art's screens
+  ctx.fillStyle = rgba(lighten(rgb, 0.85), 0.9);
   for (let i = 0; i < 4; i += 1) {
     const lw = i === 3 ? w * 0.4 : w * (i === 0 ? 0.45 : 0.68);
-    ctx.fillRect(x + 5, y + 8 + i * 6.5, lw, 1.6);
+    ctx.fillRect(x + 5, y + 8 + i * 6.5, lw, 1.8);
   }
   return c;
 }
@@ -964,7 +967,15 @@ export function createFilesScene(colors: Rgb[], intensity: BoardAnimationIntensi
   let W = 1;
   let H = 1;
   let unit = 1;
-  let lanes: Array<{ x0: number; y0: number; x1: number; y1: number; sprite: HTMLCanvasElement }> = [];
+  let lanes: Array<{
+    x0: number;
+    y0: number;
+    x1: number;
+    y1: number;
+    hw0: number;
+    hw1: number;
+    sprite: HTMLCanvasElement;
+  }> = [];
   const flakes: FileFlake[] = [];
 
   const spawn = (f: FileFlake, fresh: boolean) => {
@@ -991,11 +1002,13 @@ export function createFilesScene(colors: Rgb[], intensity: BoardAnimationIntensi
       const ox = (W - artW) / 2;
       const oy = (H - artH) / 2;
       unit = artW / 960; // art pixels measured on a 960-wide copy
-      lanes = FILE_LANES.map(([x0, y0, x1, y1], i) => ({
+      lanes = FILE_LANES.map(([x0, y0, x1, y1, hw0, hw1], i) => ({
         x0: ox + x0 * artW,
         y0: oy + y0 * artH,
         x1: ox + x1 * artW,
         y1: oy + y1 * artH,
+        hw0: hw0 * artW,
+        hw1: hw1 * artW,
         // Spread the column colors across the shafts, left to right.
         sprite: sprites[Math.min(sprites.length - 1, Math.floor((i * sprites.length) / FILE_LANES.length))],
       }));
@@ -1020,12 +1033,15 @@ export function createFilesScene(colors: Rgb[], intensity: BoardAnimationIntensi
         if (!lane || f.p < 0) continue;
         const p = f.p;
         const depth = 1 - 0.62 * p; // shrink toward the ceiling
-        const spread = 10 * unit * depth;
-        const x = lane.x0 + (lane.x1 - lane.x0) * p + f.off * spread + Math.sin(f.wob) * 3 * unit * depth;
+        // Stay inside the shaft: offset within its half width, minus the card's own half width.
+        const halfW = lane.hw0 + (lane.hw1 - lane.hw0) * p;
+        const spread = Math.max(0, halfW - 7 * unit * depth);
+        const x =
+          lane.x0 + (lane.x1 - lane.x0) * p + f.off * spread * 0.85 + Math.sin(f.wob) * spread * 0.15;
         const y = lane.y0 + (lane.y1 - lane.y0) * p;
         const a = cfg.alpha * smoothstep(0, 0.08, p) * (1 - smoothstep(0.72, 1, p));
         if (a <= 0.01) continue;
-        const s = (f.size * depth * 24 * unit) / 46; // sprite is 46 px tall incl. padding
+        const s = (f.size * depth * 26 * unit) / 46; // sprite is 46 px tall incl. padding
         back.save();
         back.globalAlpha = a;
         back.translate(x, y);
