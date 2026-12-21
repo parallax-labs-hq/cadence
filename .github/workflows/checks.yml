@@ -62,7 +62,8 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: npm ci
-      - run: npm install --no-save --legacy-peer-deps firebase-tools @firebase/rules-unit-testing
+      # firebase-tools 15+ needs Java 25; 14 runs on the Java 21 above (owner deploys with 14 too).
+      - run: npm install --no-save --legacy-peer-deps firebase-tools@14 @firebase/rules-unit-testing
       - name: Check the rules template still renders
         run: npm run rules:build
         env:
