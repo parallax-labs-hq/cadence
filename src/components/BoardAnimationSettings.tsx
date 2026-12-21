@@ -96,9 +96,7 @@ export function BoardAnimationSettingsPanel({
             </p>
           )}
           <div role="radiogroup" aria-label="Board animation" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {ANIMATION_OPTIONS.filter(
-              (option) => option.id !== 'files' || filesAvailable || animDraft.effect === 'files',
-            ).map((option) => {
+            {ANIMATION_OPTIONS.filter((option) => option.id !== 'files' || filesAvailable).map((option) => {
               const active = animDraft.effect === option.id;
               return (
                 <button
