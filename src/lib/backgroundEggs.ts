@@ -138,7 +138,8 @@ function makeDriver(b: EggBehavior, start: number): Driver {
       };
     }
     case 'twinkle':
-      return { level: () => 1 }; // per-point timing lives in the twinkle layer
+    case 'switch':
+      return { level: () => 1 }; // per-point timing lives in the layer itself
   }
 }
 
@@ -151,6 +152,8 @@ interface LoadedLayer {
   // twinkle state
   lit?: { i: number; at: number; dur: number }[];
   nextSpawn?: number;
+  // switch state: per point, on/off and when it next flips
+  sw?: { on: boolean; at: number; next: number }[];
 }
 
 const spriteCache = new Map<string, HTMLCanvasElement>();
@@ -177,7 +180,11 @@ function lightSprite(color: string): HTMLCanvasElement {
 
 export interface EggScene {
   resize: (cssW: number, cssH: number, pixelRatio: number) => void;
-  draw: (ctx: CanvasRenderingContext2D, t: number) => void;
+  /** `ctx` is screen-blended (adds light); `shade` is a normal canvas under it, used
+   *  only to cover lit windows while they are "off". */
+  draw: (ctx: CanvasRenderingContext2D, t: number, shade?: CanvasRenderingContext2D | null) => void;
+  /** True when some layer needs the shade canvas. */
+  usesShade: boolean;
 }
 
 export function createEggScene(stem: string, spec: EggSpecData, startAt = 0): EggScene {
@@ -218,7 +225,12 @@ export function createEggScene(stem: string, spec: EggSpecData, startAt = 0): Eg
       ox = (W - spec.width * scale) / 2;
       oy = (H - spec.height * scale) / 2;
     },
-    draw: (ctx, t) => {
+    usesShade: spec.layers.some((l) => l.behavior.kind === 'switch' && (l.behavior.dim ?? 0) > 0),
+    draw: (ctx, t, shade) => {
+      if (shade) {
+        shade.setTransform(px, 0, 0, px, 0, 0);
+        shade.clearRect(0, 0, W, H);
+      }
       ctx.save();
       ctx.setTransform(px, 0, 0, px, 0, 0);
       ctx.clearRect(0, 0, W, H);
@@ -227,6 +239,42 @@ export function createEggScene(stem: string, spec: EggSpecData, startAt = 0): Eg
       ctx.globalCompositeOperation = 'lighter';
       for (const L of layers) {
         const d = L.data;
+        if (d.behavior.kind === 'switch' && d.points) {
+          const b = d.behavior;
+          const fade = b.fade ?? 0.12;
+          if (!L.sw) {
+            L.sw = d.points.map(() => {
+              const on = Math.random() < (b.startOn ?? 0.5);
+              const span = on ? b.on : b.off;
+              return { on, at: -10, next: t + rand(0, span[1]) };
+            });
+          }
+          for (let i = 0; i < d.points.length; i += 1) {
+            const s = L.sw[i];
+            if (t >= s.next) {
+              s.on = !s.on;
+              s.at = t;
+              const span = s.on ? b.on : b.off;
+              s.next = t + rand(span[0], span[1]);
+            }
+            const k = Math.min(1, (t - s.at) / fade);
+            const a = s.on ? k : 1 - k;
+            const pt = d.points[i];
+            if (shade && b.dim && pt.length === 7 && a < 0.99) {
+              // Window "off": cover it with the wall color around it.
+              const [wx, wy, , , ww, wh, wall] = pt;
+              shade.globalAlpha = (1 - a) * b.dim;
+              shade.fillStyle = wall;
+              shade.fillRect(ox + (wx - ww / 2) * scale, oy + (wy - wh / 2) * scale, ww * scale, wh * scale);
+            }
+            if (a <= 0.01) continue;
+            const [pxl, pyl, r, col] = pt;
+            const R = r * (b.size ?? 3) * scale;
+            ctx.globalAlpha = a * (b.peak ?? 1);
+            ctx.drawImage(lightSprite(col), ox + pxl * scale - R, oy + pyl * scale - R, R * 2, R * 2);
+          }
+          continue;
+        }
         if (d.behavior.kind === 'twinkle' && d.points) {
           const b = d.behavior;
           const lit = L.lit ?? [];

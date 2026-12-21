@@ -15,6 +15,7 @@ const FRAME_MS = 1000 / 30;
 
 export function BackgroundEggLayer({ backgroundUrl, targetRef }: BackgroundEggLayerProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const shadeRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
     const target = targetRef.current;
@@ -26,14 +27,18 @@ export function BackgroundEggLayer({ backgroundUrl, targetRef }: BackgroundEggLa
     if (!ctx) return;
 
     const scene = createEggScene(stem, spec, 0);
+    const shadeCanvas = scene.usesShade ? shadeRef.current : null;
+    const shade = shadeCanvas?.getContext('2d') ?? null;
     let cssW = 0;
     let cssH = 0;
     const place = () => {
       const rect = target.getBoundingClientRect();
-      canvas.style.left = `${rect.left}px`;
-      canvas.style.top = `${rect.top}px`;
-      canvas.style.width = `${rect.width}px`;
-      canvas.style.height = `${rect.height}px`;
+      for (const c of shadeCanvas ? [canvas, shadeCanvas] : [canvas]) {
+        c.style.left = `${rect.left}px`;
+        c.style.top = `${rect.top}px`;
+        c.style.width = `${rect.width}px`;
+        c.style.height = `${rect.height}px`;
+      }
       // Sharp on high-DPI screens, but capped: these are soft lights.
       const pr = Math.min(window.devicePixelRatio || 1, 1.5);
       const w = Math.max(1, Math.round(rect.width));
@@ -43,6 +48,10 @@ export function BackgroundEggLayer({ backgroundUrl, targetRef }: BackgroundEggLa
         cssH = h;
         canvas.width = Math.round(w * pr);
         canvas.height = Math.round(h * pr);
+        if (shadeCanvas) {
+          shadeCanvas.width = canvas.width;
+          shadeCanvas.height = canvas.height;
+        }
         scene.resize(w, h, pr);
       }
     };
@@ -65,7 +74,7 @@ export function BackgroundEggLayer({ backgroundUrl, targetRef }: BackgroundEggLa
       t += Math.min(0.1, (now - last) / 1000);
       last = now;
       lastDraw = now;
-      scene.draw(ctx, t);
+      scene.draw(ctx, t, shade);
     };
     raf = requestAnimationFrame(loop);
 
@@ -76,7 +85,15 @@ export function BackgroundEggLayer({ backgroundUrl, targetRef }: BackgroundEggLa
     };
   }, [backgroundUrl, targetRef]);
 
-  return <canvas ref={canvasRef} aria-hidden="true" className="cadence-egg pointer-events-none fixed z-0"
-      style={{ mixBlendMode: 'screen' }}
-    />;
+  return (
+    <>
+      <canvas ref={shadeRef} aria-hidden="true" className="cadence-egg-shade pointer-events-none fixed z-0" />
+      <canvas
+        ref={canvasRef}
+        aria-hidden="true"
+        className="cadence-egg pointer-events-none fixed z-0"
+        style={{ mixBlendMode: 'screen' }}
+      />
+    </>
+  );
 }
