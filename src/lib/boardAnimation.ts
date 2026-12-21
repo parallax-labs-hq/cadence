@@ -38,7 +38,7 @@ export const ANIMATION_OPTIONS: AnimationOption[] = [
     id: 'files',
     name: 'Rising files',
     description:
-      'Glass files float up the light shafts from the base, each shaft in one of the column colors.',
+      'Cadence background only: glass files float up the light shafts from the base, each shaft in one of the column colors.',
   },
 ];
 
@@ -54,6 +54,15 @@ export interface BoardAnimationSettings {
   autoOff: boolean;
   /** '#rrggbb', or '' to follow each person's Primary Accent. */
   color: string;
+}
+
+/**
+ * Rising files follows the light shafts in one picture (the Cadence board art),
+ * so it is only offered, and only plays, on boards using that background.
+ */
+export const FILES_BACKGROUND_STEM = 'cadence_card-lanes';
+export function backgroundSupportsFiles(url: string | null | undefined): boolean {
+  return typeof url === 'string' && url.includes(FILES_BACKGROUND_STEM);
 }
 
 export function getBoardAnimation(board: Board | null | undefined): BoardAnimationSettings {

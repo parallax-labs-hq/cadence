@@ -17,6 +17,8 @@ export interface BoardAnimationPanelProps {
   primaryAccent?: string;
   /** Set when the board's background has a built-in easter egg animation. */
   easterEgg?: { title: string; onHere: boolean; onToggleHere: (on: boolean) => void } | null;
+  /** True when the board's background is the Cadence art that Rising files is drawn for. */
+  filesAvailable?: boolean;
 }
 
 /**
@@ -32,6 +34,7 @@ export function BoardAnimationSettingsPanel({
   onResumeAnimationHere,
   primaryAccent = '#2563eb',
   easterEgg = null,
+  filesAvailable = false,
 }: BoardAnimationPanelProps) {
   const [animDraft, setAnimDraft] = useState<BoardAnimationSettings | null>(boardAnimation);
   const [animSaving, setAnimSaving] = useState(false);
@@ -93,7 +96,9 @@ export function BoardAnimationSettingsPanel({
             </p>
           )}
           <div role="radiogroup" aria-label="Board animation" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {ANIMATION_OPTIONS.map((option) => {
+            {ANIMATION_OPTIONS.filter(
+              (option) => option.id !== 'files' || filesAvailable || animDraft.effect === 'files',
+            ).map((option) => {
               const active = animDraft.effect === option.id;
               return (
                 <button

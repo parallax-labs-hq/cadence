@@ -150,6 +150,7 @@ import { parseColumnColorToRgb } from './lib/colorUtils';
 import { BackgroundEggLayer } from './components/BackgroundEggLayer';
 import { eggsOnHere, getBackgroundEgg, prefersReducedMotion, setEggsOnHere } from './lib/backgroundEggs';
 import {
+  backgroundSupportsFiles,
   getBoardAnimation,
   isAnimationPausedHere,
   lowPowerReason,
@@ -1539,6 +1540,7 @@ function WorkspaceApp() {
         animationLowPowerReason: lowPowerReason(),
         onResumeAnimationHere: handleResumeAnimationHere,
         primaryAccent: palettes[theme].accent,
+        filesAvailable: backgroundSupportsFiles(activeBoard.backgroundImageUrl),
         easterEgg: activeEgg
           ? {
               title: activeEgg.title ?? 'built-in animation',
@@ -1668,7 +1670,10 @@ function WorkspaceApp() {
     boardAnimation.effect !== 'none' &&
     !(boardAnimation.autoOff && (animationPausedHere || lowPowerReason() !== null));
   const canvasAnimation =
-    animationActive && boardAnimation.effect !== 'neon' && boardAnimation.effect !== 'none'
+    animationActive &&
+    boardAnimation.effect !== 'neon' &&
+    boardAnimation.effect !== 'none' &&
+    (boardAnimation.effect !== 'files' || backgroundSupportsFiles(activeBoard?.backgroundImageUrl))
       ? boardAnimation.effect
       : null;
   const neonActive = animationActive && boardAnimation.effect === 'neon';
