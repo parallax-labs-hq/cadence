@@ -26,7 +26,7 @@ export function BackgroundEggLayer({ backgroundUrl, targetRef }: BackgroundEggLa
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const scene = createEggScene(stem, spec, 0);
+    const scene = createEggScene(backgroundUrl, stem, spec, 0);
     const shadeCanvas = scene.usesShade ? shadeRef.current : null;
     const shade = shadeCanvas?.getContext('2d') ?? null;
     let cssW = 0;

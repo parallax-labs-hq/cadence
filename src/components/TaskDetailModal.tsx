@@ -811,14 +811,14 @@ export function TaskDetailModal({
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 max-sm:p-0 bg-slate-950/50">
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="task-modal-heading"
         className={`${
           expanded ? 'w-[min(97vw,2400px)] h-[94vh]' : 'w-full max-w-2xl max-h-[90vh]'
-        } bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl flex flex-col overflow-hidden`}
+        } bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl flex flex-col overflow-hidden max-sm:w-full max-sm:h-dvh max-sm:max-h-none max-sm:border-0 max-sm:rounded-none`}
       >
         <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4 shrink-0">
           <div className="flex flex-wrap items-center gap-2.5 min-w-0">

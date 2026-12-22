@@ -374,6 +374,12 @@
           "type": "number",
           "description": "Opacity percentage (0-100) applied to column and task card backgrounds when enabled."
         },
+        "phoneColumnOpacity": {
+          "type": "number",
+          "description": "Opacity percentage (0-100) of column panels on phones when the board has a background picture. Missing means 0.",
+          "minimum": 0,
+          "maximum": 100
+        },
         "customRoles": {
           "type": "array",
           "description": "Up to 8 board-specific custom named roles with assigned utility permissions (including canAssignTasks)."

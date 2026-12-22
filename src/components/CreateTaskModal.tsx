@@ -27,6 +27,8 @@ interface CreateTaskModalProps {
   canAssignTasks: boolean;
   /** Sprint chosen in the board's sprint filter; new tasks join it. */
   defaultSprintId?: string;
+  /** Column to start on: the one on screen on phones. Missing = the first column. */
+  defaultColumnId?: string;
   onClose: () => void;
 }
 
@@ -46,11 +48,12 @@ export function CreateTaskModal({
   assigneeOptions,
   canAssignTasks,
   defaultSprintId,
+  defaultColumnId,
   onClose,
 }: CreateTaskModalProps) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [columnId, setColumnId] = useState(columns[0]?.id ?? '');
+  const [columnId, setColumnId] = useState(defaultColumnId ?? columns[0]?.id ?? '');
   const [priority, setPriority] = useState<Priority>('medium');
   const [assigneeId, setAssigneeId] = useState('');
   const [placedOnColumnAt, setPlacedOnColumnAt] = useState(() => getTodayDateKey());
@@ -167,12 +170,12 @@ export function CreateTaskModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 max-sm:p-0 bg-slate-950/50">
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="create-task-heading"
-        className="w-full max-w-xl max-h-[90vh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl flex flex-col overflow-hidden"
+        className="w-full max-w-xl max-h-[90vh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl flex flex-col overflow-hidden max-sm:h-dvh max-sm:max-h-none max-sm:border-0 max-sm:rounded-none"
       >
         <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
           <h2 id="create-task-heading" className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">

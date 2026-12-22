@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type DragEvent } from 'react';
-import { ArrowRightCircle, Lock, Plus, Settings2, ShieldCheck } from 'lucide-react';
+import { ArrowRightCircle, ChevronLeft, ChevronRight, Lock, Plus, Settings2, ShieldCheck } from 'lucide-react';
 import { isPresetColumnColor, parseColumnColorToRgb } from '../lib/colorUtils';
 import {
   isColumnReviewGated,
@@ -24,6 +24,8 @@ interface KanbanColumnProps {
   subtasksByTask?: Record<string, Subtask[]>;
   taskZoom?: number;
   /** Width classes for the column (default 320 px). */
+  /** Phones showing one column at a time: the arrows sit in this column's header. */
+  phoneNav?: { index: number; count: number; onStep: (by: -1 | 1) => void };
   widthClassName?: string;
   draggedTaskId: string | null;
   dropTarget: { columnId: string; index: number } | null;
@@ -101,6 +103,7 @@ export function KanbanColumn({
   subtasksByTask,
   taskZoom = 1,
   widthClassName = 'w-[320px] shrink-0',
+  phoneNav,
   draggedTaskId,
   dropTarget,
   isReviewBlockedDrop: isReviewOnlyBlockedDrop = false,
@@ -215,7 +218,7 @@ export function KanbanColumn({
     >
       {/* Column Header */}
       <div
-        className={`px-3.5 py-3 flex items-center justify-between gap-2 border-b shrink-0 transition-colors ${
+        className={`cadence-column-header px-3.5 py-3 flex items-center justify-between gap-2 border-b shrink-0 transition-colors ${
           isDropTargetColumn
             ? isReviewBlockedDrop
               ? 'border-amber-200 dark:border-amber-800/80'
@@ -224,6 +227,17 @@ export function KanbanColumn({
         }`}
       >
         <div className="flex items-center gap-2 min-w-0">
+          {phoneNav && (
+            <button
+              type="button"
+              onClick={() => phoneNav.onStep(-1)}
+              disabled={phoneNav.index === 0}
+              aria-label="Previous column"
+              className="sm:hidden -my-1 -ml-2 p-2 text-slate-700 dark:text-slate-200 disabled:opacity-30 rounded-md shrink-0"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+          )}
           <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
             {column.title}
           </h2>
@@ -294,6 +308,22 @@ export function KanbanColumn({
               <Settings2 className="w-3.5 h-3.5" />
             </button>
           )}
+          {phoneNav && (
+            <>
+              <span className="sm:hidden text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                {phoneNav.index + 1}/{phoneNav.count}
+              </span>
+              <button
+                type="button"
+                onClick={() => phoneNav.onStep(1)}
+                disabled={phoneNav.index >= phoneNav.count - 1}
+                aria-label="Next column"
+                className="sm:hidden -my-1 -mr-2 p-2 text-slate-700 dark:text-slate-200 disabled:opacity-30 rounded-md shrink-0"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -304,7 +334,7 @@ export function KanbanColumn({
       )}
 
       {/* Task Cards List */}
-      <div className="flex-1 overflow-y-auto p-2.5 space-y-2.5 min-h-[120px]">
+      <div className="cadence-column-list flex-1 overflow-y-auto p-2.5 space-y-2.5 min-h-[120px]">
         {tasks.length === 0 ? (
           <div
             onDragOver={(e) => {
@@ -433,7 +463,12 @@ export function KanbanColumn({
 
       {/* Quick Add Footer */}
       {canCreateTasks && (
-        <div className="p-2.5 border-t border-slate-200/70 dark:border-slate-800/80 shrink-0">
+        <div
+          className={`cadence-column-footer p-2.5 border-t border-slate-200/70 dark:border-slate-800/80 shrink-0 ${
+            // One column at a time: the bottom bar's + adds to this column.
+            phoneNav ? 'max-sm:hidden' : ''
+          }`}
+        >
           {adding ? (
             <form onSubmit={handleSubmitQuickAdd} className="space-y-2">
               <input

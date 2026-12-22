@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent , type TouchEvent as ReactTouchEvent } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import {
   ArrowDown,
@@ -85,6 +85,9 @@ import {
   toggleSortField,
   type SortRule,
 } from './lib/columnSort';
+import { usePhoneBack } from './lib/usePhoneBack';
+import { PhoneTabBar } from './components/PhoneTabBar';
+import { phoneBackgroundVars } from './lib/backgroundPlacement';
 import { resolveSafeBoardBackgroundUrl } from './lib/boardBackgrounds';
 import { auth } from './lib/firebase';
 import {
@@ -200,7 +203,8 @@ const BOARD_ZOOM_MAX = 160;
 const BOARD_ZOOM_STEP = 10;
 const SIDEBAR_COLLAPSED_STORAGE_KEY = 'cadence_sidebar_collapsed';
 const COLUMN_WIDTH_STORAGE_KEY = 'cadence_column_width';
-const PHONE_ONE_COLUMN_STORAGE_KEY = 'cadence_phone_one_column';
+// v2: the old key was saved as 'false' for everyone, before one column became the default.
+const PHONE_ONE_COLUMN_STORAGE_KEY = 'cadence_phone_one_column_v2';
 
 // Column widths for big monitors and projectors. "fill" shares the screen.
 const COLUMN_WIDTHS = [
@@ -360,9 +364,11 @@ function WorkspaceApp() {
   const [boardZoom, setBoardZoom] = useState<number>(() => loadStoredBoardZoom());
   const [columnWidth, setColumnWidth] = useState<ColumnWidthKey>(() => loadStoredColumnWidth());
   const [phoneOneColumn, setPhoneOneColumn] = useState<boolean>(
-    () => typeof window !== 'undefined' && window.localStorage.getItem(PHONE_ONE_COLUMN_STORAGE_KEY) === 'true'
+    () => typeof window !== 'undefined' && window.localStorage.getItem(PHONE_ONE_COLUMN_STORAGE_KEY) !== 'false'
   );
   const [phoneColumnIndex, setPhoneColumnIndex] = useState(0);
+  const [phoneSlide, setPhoneSlide] = useState('');
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [priorityFilter, setPriorityFilter] = useState<'all' | Priority>('all');
   const [hideCompleted, setHideCompleted] = useState(false);
@@ -1572,6 +1578,46 @@ function WorkspaceApp() {
     />
   ) : null;
 
+  const openNotifications = () => {
+    setNotificationsTab(unseenBlockedCount > 0 ? 'blocked' : unseenMentionsCount > 0 ? 'mentions' : 'alerts');
+    setNotificationsOpen(true);
+  };
+
+  // Phones: arrows or a sideways swipe change the column on screen.
+  const stepPhoneColumn = (by: -1 | 1) => {
+    const from = Math.min(phoneColumnIndex, columns.length - 1);
+    const to = from + by;
+    if (to < 0 || to >= columns.length) return;
+    setPhoneSlide(by > 0 ? 'cadence-slide-from-right' : 'cadence-slide-from-left');
+    setPhoneColumnIndex(to);
+  };
+  const handleColumnTouchStart = (e: ReactTouchEvent) => {
+    const touch = e.touches[0];
+    const inField = (e.target as HTMLElement).closest('input, textarea, select');
+    swipeStartRef.current = e.touches.length === 1 && !inField ? { x: touch.clientX, y: touch.clientY } : null;
+  };
+  const handleColumnTouchEnd = (e: ReactTouchEvent) => {
+    const start = swipeStartRef.current;
+    swipeStartRef.current = null;
+    if (!start || !window.matchMedia('(max-width: 639px)').matches) return;
+    const dx = e.changedTouches[0].clientX - start.x;
+    const dy = e.changedTouches[0].clientY - start.y;
+    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    stepPhoneColumn(dx < 0 ? 1 : -1);
+  };
+
+  usePhoneBack(
+    Boolean(selectedTaskId || createTaskOpen || myWorkState || notificationsOpen || allChatsOpen || mobileSidebarOpen),
+    () => {
+      setSelectedTaskId(null);
+      setCreateTaskOpen(false);
+      setMyWorkState(null);
+      setNotificationsOpen(false);
+      setAllChatsOpen(false);
+      setMobileSidebarOpen(false);
+    }
+  );
+
   if (!authReady) {
     return (
       <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-6">
@@ -1624,7 +1670,7 @@ function WorkspaceApp() {
 
   if (!workspaceReady) {
     return (
-      <div className="h-screen bg-slate-50 dark:bg-slate-950 flex overflow-hidden">
+      <div className="h-screen max-sm:h-dvh bg-slate-50 dark:bg-slate-950 flex overflow-hidden">
         <div className="hidden lg:block w-64 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 p-5 space-y-4">
           <div className="h-6 w-24 bg-slate-200 dark:bg-slate-800 rounded" />
           <div className="space-y-2 pt-4">
@@ -1657,6 +1703,7 @@ function WorkspaceApp() {
   const isArchived = activeBoard?.status === 'archived';
 
   const boardOpacityActive = Boolean(activeBoard?.surfaceOpacityEnabled);
+  const phoneColumnPercent = Math.max(0, Math.min(100, activeBoard?.phoneColumnOpacity ?? 0));
   const boardOpacityPercent =
     typeof activeBoard?.surfaceOpacity === 'number'
       ? Math.max(0, Math.min(100, activeBoard.surfaceOpacity))
@@ -1724,13 +1771,13 @@ function WorkspaceApp() {
   const boardCanvasStyle: CSSProperties | undefined =
     workspacePage !== 'admin' && activeBoard && viewMode === 'board' && (safeBoardBackgroundUrl || boardOpacityActive)
       ? ({
-          ...(safeBoardBackgroundUrl ? { '--board-bg-image': `url("${safeBoardBackgroundUrl}")` } : {}),
+          ...(safeBoardBackgroundUrl ? { '--board-bg-image': `url("${safeBoardBackgroundUrl}")`, ...phoneBackgroundVars(safeBoardBackgroundUrl), '--board-phone-column-alpha': `${phoneColumnPercent}%` } : {}),
           ...(boardOpacityActive ? { '--board-surface-alpha': `${boardOpacityPercent}%` } : {}),
         } as CSSProperties)
       : undefined;
 
   return (
-    <div className="h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex overflow-hidden">
+    <div className="h-screen max-sm:h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex overflow-hidden">
       <Sidebar
         uid={user.uid}
         boards={orderedBoards}
@@ -1765,7 +1812,7 @@ function WorkspaceApp() {
               type="button"
               onClick={() => setMobileSidebarOpen(true)}
               aria-label="Open boards navigation"
-              className="lg:hidden p-1.5 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-md shrink-0"
+              className="hidden sm:block lg:hidden p-1.5 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-md shrink-0"
             >
               <Menu className="w-5 h-5" />
             </button>
@@ -1822,7 +1869,7 @@ function WorkspaceApp() {
               onClick={() => setMyWorkState({ tab: 'work', since: loadLastSeen(user.uid) })}
               aria-label={`My work${myWorkTotal > 0 ? `, ${myWorkTotal} open` : ''}`}
               title="My work: everything on you across all boards, and what changed while you were away"
-              className={`inline-flex items-center gap-1 p-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+              className={`hidden sm:inline-flex items-center gap-1 p-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 tabular-nums ${
                 myWorkTotal > 0
                   ? 'bg-blue-50 dark:bg-blue-950/50 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300'
                   : 'text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -1833,10 +1880,7 @@ function WorkspaceApp() {
             </button>
             <button
               type="button"
-              onClick={() => {
-                setNotificationsTab(unseenBlockedCount > 0 ? 'blocked' : unseenMentionsCount > 0 ? 'mentions' : 'alerts');
-                setNotificationsOpen(true);
-              }}
+              onClick={openNotifications}
               aria-label="Notifications"
               title={
                 unseenBlockedCount > 0
@@ -1847,7 +1891,7 @@ function WorkspaceApp() {
                     ? `Notifications (${upcomingNotificationsCount} upcoming)`
                     : 'Notifications'
               }
-              className={`inline-flex items-center gap-1 p-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+              className={`hidden sm:inline-flex items-center gap-1 p-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 tabular-nums ${
                 upcomingNotificationsCount > 0
                   ? 'border-amber-200 dark:border-amber-800/80 bg-amber-50/70 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 hover:bg-amber-100/70 dark:hover:bg-amber-950/50'
                   : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -1876,7 +1920,7 @@ function WorkspaceApp() {
               onClick={() => setAllChatsOpen(true)}
               aria-label="All task chats"
               title={allMessages.length > 0 ? `Task chats (${allMessages.length})` : 'Task chats'}
-              className="inline-flex items-center gap-1 p-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 tabular-nums"
+              className="hidden sm:inline-flex items-center gap-1 p-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 tabular-nums"
             >
               <MessageSquare className="w-4 h-4 shrink-0" />
               {allMessages.length > 0 && (
@@ -1992,7 +2036,7 @@ function WorkspaceApp() {
                 type="button"
                 onClick={() => setCreateTaskOpen(true)}
                 aria-label="New task"
-                className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
               >
                 <Plus className="w-3.5 h-3.5 shrink-0" />
                 <span className="hidden sm:inline">New task</span>
@@ -2631,7 +2675,9 @@ function WorkspaceApp() {
               ? 'overflow-hidden flex flex-col'
               : 'overflow-x-auto overflow-y-hidden'
           } ${
-            activeBoard && viewMode === 'board' && safeBoardBackgroundUrl ? 'board-custom-bg' : ''
+            activeBoard && viewMode === 'board' && safeBoardBackgroundUrl
+              ? 'board-custom-bg cadence-phone-columns'
+              : ''
           } ${
             activeBoard && viewMode === 'board' && boardOpacityActive ? 'board-translucent-surfaces' : ''
           }`}
@@ -2686,48 +2732,19 @@ function WorkspaceApp() {
             />
           ) : (
             <>
-            {phoneOneColumn && columns.length > 0 && (() => {
-              const idx = Math.min(phoneColumnIndex, columns.length - 1);
-              return (
-                <div className="sm:hidden flex items-center justify-between gap-2 mb-3 h-9 px-1 rounded-lg bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => setPhoneColumnIndex(Math.max(0, idx - 1))}
-                    disabled={idx === 0}
-                    aria-label="Previous column"
-                    className="p-1.5 text-slate-700 dark:text-slate-300 disabled:opacity-30 rounded-md"
-                  >
-                    <ChevronLeft className="w-5 h-5" />
-                  </button>
-                  <div className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
-                    {columns[idx].title}{' '}
-                    <span className="font-mono text-slate-500 dark:text-slate-400">
-                      {idx + 1}/{columns.length}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setPhoneColumnIndex(Math.min(columns.length - 1, idx + 1))}
-                    disabled={idx >= columns.length - 1}
-                    aria-label="Next column"
-                    className="p-1.5 text-slate-700 dark:text-slate-300 disabled:opacity-30 rounded-md"
-                  >
-                    <ChevronRight className="w-5 h-5" />
-                  </button>
-                </div>
-              );
-            })()}
             <div
-              className={`flex items-start gap-4 ${
+              onTouchStart={phoneOneColumn ? handleColumnTouchStart : undefined}
+              onTouchEnd={phoneOneColumn ? handleColumnTouchEnd : undefined}
+              className={`${phoneOneColumn ? 'cadence-phone-swipe' : ''} flex items-start gap-4 ${
                 columnWidth === 'fill' ? 'w-full' : 'min-w-max'
-              } ${phoneOneColumn ? 'max-sm:min-w-0 max-sm:w-full max-sm:h-[calc(100%-3rem)] sm:h-full' : 'h-full'}`}
+              } ${phoneOneColumn ? 'max-sm:min-w-0 max-sm:w-full' : ''} h-full`}
             >
               {columns.map((col, colIndex) => {
                 const baseWidth = COLUMN_WIDTHS.find((w) => w.key === columnWidth)?.cls ?? 'w-[320px] shrink-0';
                 const shownOnPhone = colIndex === Math.min(phoneColumnIndex, columns.length - 1);
                 const widthClassName = phoneOneColumn
                   ? shownOnPhone
-                    ? `${baseWidth} max-sm:w-full max-sm:min-w-0 max-sm:flex-1`
+                    ? `${baseWidth} max-sm:w-full max-sm:min-w-0 max-sm:flex-1 ${phoneSlide}`
                     : `${baseWidth} max-sm:hidden`
                   : baseWidth;
                 const colTasks = sortColumnTasks(
@@ -2750,6 +2767,15 @@ function WorkspaceApp() {
                     subtasksByTask={subtasksByTask}
                     taskZoom={boardZoom / 100}
                     widthClassName={widthClassName}
+                    phoneNav={
+                      phoneOneColumn
+                        ? {
+                            index: colIndex,
+                            count: columns.length,
+                            onStep: stepPhoneColumn,
+                          }
+                        : undefined
+                    }
                     draggedTaskId={draggedTask?.id ?? null}
                     dropTarget={dropTarget}
                     isReviewBlockedDrop={Boolean(
@@ -2844,6 +2870,22 @@ function WorkspaceApp() {
         </main>
         </>
         )}
+
+        <PhoneTabBar
+          myWorkCount={myWorkTotal}
+          chatCount={allMessages.length}
+          alertCount={upcomingNotificationsCount + unseenBlockedCount + unseenMentionsCount}
+          alertUrgent={unseenBlockedCount > 0}
+          onOpenBoards={() => setMobileSidebarOpen(true)}
+          onOpenMyWork={() => setMyWorkState({ tab: 'work', since: loadLastSeen(user.uid) })}
+          onNewTask={
+            workspacePage !== 'admin' && activeBoard && effectivePermissions.canCreateTasks && columns.length > 0
+              ? () => setCreateTaskOpen(true)
+              : undefined
+          }
+          onOpenChats={() => setAllChatsOpen(true)}
+          onOpenAlerts={openNotifications}
+        />
       </div>
 
       {/* Modals */}
@@ -3016,6 +3058,11 @@ function WorkspaceApp() {
           assigneeOptions={assigneeOptions}
           canAssignTasks={effectivePermissions.canAssignTasks}
           defaultSprintId={selectedSprint?.id}
+          defaultColumnId={
+            phoneOneColumn && window.matchMedia('(max-width: 639px)').matches
+              ? columns[Math.min(phoneColumnIndex, columns.length - 1)]?.id
+              : undefined
+          }
           onClose={() => setCreateTaskOpen(false)}
         />
       )}
@@ -3067,7 +3114,7 @@ function WorkspaceApp() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 left-4 right-4 sm:left-auto sm:right-5 z-[60] sm:max-w-md bg-slate-900 dark:bg-slate-100 text-slate-100 dark:text-slate-900 border border-slate-700 dark:border-slate-300 rounded-xl shadow-lg px-4 py-3 flex items-center justify-between gap-3"
+          className="fixed bottom-20 sm:bottom-5 left-4 right-4 sm:left-auto sm:right-5 z-[60] sm:max-w-md bg-slate-900 dark:bg-slate-100 text-slate-100 dark:text-slate-900 border border-slate-700 dark:border-slate-300 rounded-xl shadow-lg px-4 py-3 flex items-center justify-between gap-3"
         >
           <div className="min-w-0 flex-1 text-xs">
             <p className="font-medium truncate">
@@ -3105,7 +3152,7 @@ function WorkspaceApp() {
       {reviewBlockToast && (
         <div
           role="alert"
-          className="fixed bottom-5 left-4 right-4 sm:left-auto sm:right-5 z-[60] sm:max-w-md bg-slate-900 dark:bg-slate-100 text-slate-100 dark:text-slate-900 border border-amber-500/60 dark:border-amber-600 rounded-xl shadow-lg px-4 py-3 flex items-center justify-between gap-3"
+          className="fixed bottom-20 sm:bottom-5 left-4 right-4 sm:left-auto sm:right-5 z-[60] sm:max-w-md bg-slate-900 dark:bg-slate-100 text-slate-100 dark:text-slate-900 border border-amber-500/60 dark:border-amber-600 rounded-xl shadow-lg px-4 py-3 flex items-center justify-between gap-3"
         >
           <div className="flex items-start gap-2.5 min-w-0 flex-1 text-xs">
             <ShieldAlert className="w-4 h-4 text-amber-400 dark:text-amber-600 shrink-0 mt-0.5" />

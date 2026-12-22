@@ -5,9 +5,10 @@
 // - The background image is never edited. Every egg is a light layer drawn on top
 //   with "screen" blending; the glitch is that layer turning off for a moment.
 // - Layers live in the source image's pixel space and are mapped with the same
-//   cover crop the CSS background uses (background-size: cover; center), so they
+//   crop the CSS background uses (lib/backgroundPlacement.ts), so they
 //   stay pinned to the art on any monitor size or shape.
 
+import { placeBackground } from './backgroundPlacement';
 import { EGG_DATA, type EggBehavior, type EggLayerData, type EggSpecData } from './backgroundEggData';
 
 const eggImageModules = import.meta.glob<string>('/src/assets/eggs/*/*.webp', {
@@ -373,7 +374,7 @@ export interface EggScene {
   usesShade: boolean;
 }
 
-export function createEggScene(stem: string, spec: EggSpecData, startAt = 0): EggScene {
+export function createEggScene(url: string, stem: string, spec: EggSpecData, startAt = 0): EggScene {
   const shared = new Map<string, Driver>();
   // Timed layers (flash, sweep, arc) in a sync group share a clock; its run length
   // covers the longest layer in the group, delay included.
@@ -425,10 +426,7 @@ export function createEggScene(stem: string, spec: EggSpecData, startAt = 0): Eg
       px = pixelRatio;
       W = Math.max(1, cssW);
       H = Math.max(1, cssH);
-      // Same math as background-size: cover + background-position: center.
-      scale = Math.max(W / spec.width, H / spec.height);
-      ox = (W - spec.width * scale) / 2;
-      oy = (H - spec.height * scale) / 2;
+      ({ scale, ox, oy } = placeBackground(url, spec.width, spec.height, W, H));
     },
     usesShade: spec.layers.some(
       (l) =>

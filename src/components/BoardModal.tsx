@@ -118,6 +118,8 @@ export function BoardModal({
       ? board.surfaceOpacity
       : 80
   );
+  const savedPhoneColumnOpacity = (mode === 'edit' && board?.phoneColumnOpacity) || 0;
+  const [phoneColumnOpacity, setPhoneColumnOpacity] = useState(savedPhoneColumnOpacity);
   const [previewLoadError, setPreviewLoadError] = useState(false);
   const [bgPickerOpen, setBgPickerOpen] = useState(false);
 
@@ -249,6 +251,7 @@ export function BoardModal({
           backgroundImageUrl,
           surfaceOpacityEnabled,
           surfaceOpacity,
+          ...(phoneColumnOpacity !== savedPhoneColumnOpacity ? { phoneColumnOpacity } : {}),
         });
         onClose();
       }
@@ -917,11 +920,13 @@ export function BoardModal({
             backgroundImageUrl,
             surfaceOpacityEnabled,
             surfaceOpacity,
+            phoneColumnOpacity,
           }}
           onApplyDraft={(next) => {
             setBackgroundImageUrl(next.backgroundImageUrl);
             setSurfaceOpacityEnabled(next.surfaceOpacityEnabled);
             setSurfaceOpacity(next.surfaceOpacity);
+            setPhoneColumnOpacity(next.phoneColumnOpacity);
             setPreviewLoadError(false);
           }}
           onOpenAdminBackgrounds={

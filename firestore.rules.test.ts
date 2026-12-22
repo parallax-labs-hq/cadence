@@ -1002,6 +1002,12 @@ async function runTests() {
   await assertFails(updateDoc(doc(dbManager, 'boards', 'board_archived'), bg('')));
   await assertSucceeds(updateDoc(doc(dbCreator, 'boards', 'board_1'), bg('')));
 
+  // Column opacity on phones (r19): saved with the background, 0 to 100.
+  await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1'), { ...bg(''), phoneColumnOpacity: 0 }));
+  await assertSucceeds(updateDoc(doc(dbCreator, 'boards', 'board_1'), { ...bg(''), phoneColumnOpacity: 100 }));
+  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1'), { ...bg(''), phoneColumnOpacity: 101 }));
+  await assertFails(updateDoc(doc(dbContrib, 'boards', 'board_1'), { ...bg(''), phoneColumnOpacity: 20 }));
+
   // Board animation (r17): same people as the background; only known effects and intensities.
   const anim = (effect: string, intensity: string) => ({ animationEffect: effect, animationIntensity: intensity, animationAutoOff: true, updatedAt: serverTimestamp() });
   await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1'), anim('fog', 'medium')));

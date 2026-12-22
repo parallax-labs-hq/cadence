@@ -406,6 +406,8 @@ export interface Board {
   backgroundImageUrl?: string;
   surfaceOpacityEnabled?: boolean;
   surfaceOpacity?: number;
+  /** Column panel opacity on phones, 0-100, over a background picture. Missing = 0: only the cards. */
+  phoneColumnOpacity?: number;
   /** Board animation (Theme > Animation). 'none' or missing = off. */
   animationEffect?: BoardAnimationEffect;
   animationIntensity?: BoardAnimationIntensity;

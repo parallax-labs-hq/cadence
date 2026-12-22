@@ -14,11 +14,13 @@ interface BoardBackgroundModalProps {
     backgroundImageUrl: string;
     surfaceOpacityEnabled: boolean;
     surfaceOpacity: number;
+    phoneColumnOpacity: number;
   };
   onApplyDraft?: (next: {
     backgroundImageUrl: string;
     surfaceOpacityEnabled: boolean;
     surfaceOpacity: number;
+    phoneColumnOpacity: number;
   }) => void;
   onOpenAdminBackgrounds?: () => void;
   /** Board animation settings, shown under the background picker. */
@@ -49,6 +51,10 @@ export function BoardBackgroundModal({
       : typeof board.surfaceOpacity === 'number'
         ? board.surfaceOpacity
         : 80
+  );
+  const savedPhoneColumnOpacity = board.phoneColumnOpacity ?? 0;
+  const [phoneColumnOpacity, setPhoneColumnOpacity] = useState(
+    draftValues ? draftValues.phoneColumnOpacity : savedPhoneColumnOpacity
   );
   const [brokenThumbIds, setBrokenThumbIds] = useState<Record<string, boolean>>({});
   const [previewLoadError, setPreviewLoadError] = useState(false);
@@ -95,6 +101,7 @@ export function BoardBackgroundModal({
         backgroundImageUrl: normalizedSelectedUrl,
         surfaceOpacityEnabled,
         surfaceOpacity,
+        phoneColumnOpacity,
       });
       onClose();
       return;
@@ -107,6 +114,7 @@ export function BoardBackgroundModal({
         backgroundImageUrl: normalizedSelectedUrl,
         surfaceOpacityEnabled,
         surfaceOpacity,
+        ...(phoneColumnOpacity !== savedPhoneColumnOpacity ? { phoneColumnOpacity } : {}),
       });
       onClose();
     } catch (err) {
@@ -385,6 +393,31 @@ export function BoardBackgroundModal({
                 className="w-full accent-blue-600 cursor-pointer disabled:cursor-not-allowed"
               />
             </div>
+
+            {normalizedSelectedUrl && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <label htmlFor="modal-bg-phone-columns" className="font-medium text-slate-700 dark:text-slate-300">
+                    Column Opacity on Phones
+                  </label>
+                  <span className="font-mono tabular-nums text-slate-700 dark:text-slate-300">{phoneColumnOpacity}%</span>
+                </div>
+                <input
+                  id="modal-bg-phone-columns"
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  disabled={!canEdit}
+                  value={phoneColumnOpacity}
+                  onChange={(e) => setPhoneColumnOpacity(Number(e.target.value))}
+                  className="w-full accent-blue-600 cursor-pointer disabled:cursor-not-allowed"
+                />
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Phones only. At 0% there is no column panel, just the picture and the task cards.
+                </p>
+              </div>
+            )}
 
             <div
               style={

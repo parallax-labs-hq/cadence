@@ -1450,6 +1450,9 @@ export async function cloneBoard(
   if (typeof sourceBoard.surfaceOpacity === 'number' && Number.isFinite(sourceBoard.surfaceOpacity)) {
     boardPayload.surfaceOpacity = Math.round(Math.max(0, Math.min(100, sourceBoard.surfaceOpacity)));
   }
+  if (typeof sourceBoard.phoneColumnOpacity === 'number' && Number.isFinite(sourceBoard.phoneColumnOpacity)) {
+    boardPayload.phoneColumnOpacity = Math.round(Math.max(0, Math.min(100, sourceBoard.phoneColumnOpacity)));
+  }
   if (sourceBoard.animationEffect && BOARD_ANIMATION_EFFECTS.includes(sourceBoard.animationEffect)) {
     boardPayload.animationEffect = sourceBoard.animationEffect;
   }
@@ -1656,6 +1659,8 @@ export async function updateBoardDetails(
     backgroundImageUrl?: string;
     surfaceOpacityEnabled?: boolean;
     surfaceOpacity?: number;
+    /** Leave out when unchanged: rules older than r19 refuse the field. */
+    phoneColumnOpacity?: number;
   }
 ): Promise<void> {
   assertValidId(boardId, 'boardId');
@@ -1678,6 +1683,9 @@ export async function updateBoardDetails(
         ? appearance.surfaceOpacity
         : 80;
     payload.surfaceOpacity = Math.round(Math.max(0, Math.min(100, rawOpacity)));
+    if (typeof appearance.phoneColumnOpacity === 'number') {
+      payload.phoneColumnOpacity = Math.round(Math.max(0, Math.min(100, appearance.phoneColumnOpacity)));
+    }
   }
 
   try {
@@ -1693,6 +1701,8 @@ export async function updateBoardAppearance(
     backgroundImageUrl: string;
     surfaceOpacityEnabled: boolean;
     surfaceOpacity: number;
+    /** Leave out when unchanged: rules older than r19 refuse the field. */
+    phoneColumnOpacity?: number;
   }
 ): Promise<void> {
   assertValidId(boardId, 'boardId');
@@ -1708,6 +1718,9 @@ export async function updateBoardAppearance(
       backgroundImageUrl: cleanBg,
       surfaceOpacityEnabled: Boolean(appearance.surfaceOpacityEnabled),
       surfaceOpacity: Math.round(Math.max(0, Math.min(100, rawOpacity))),
+      ...(typeof appearance.phoneColumnOpacity === 'number'
+        ? { phoneColumnOpacity: Math.round(Math.max(0, Math.min(100, appearance.phoneColumnOpacity))) }
+        : {}),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

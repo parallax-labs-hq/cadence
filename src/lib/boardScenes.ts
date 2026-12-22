@@ -3,6 +3,7 @@
 // sits over them (only the fog uses it, for a thin ground layer). Canvases run at
 // half resolution; W and H are in canvas pixels.
 
+import { placeBackground } from './backgroundPlacement';
 import type { BoardAnimationIntensity } from '../types/kanban';
 
 export type Rgb = [number, number, number];
@@ -865,9 +866,8 @@ export function createPacketsScene(rgb: Rgb, intensity: BoardAnimationIntensity)
 // Rising files: glass file cards leave the consoles at the base and float up the
 // light shafts toward the ceiling, shrinking with distance. Each shaft takes one
 // column color (left to right, To do first). Shaft paths are fractions of the
-// board background, which is drawn `cover` + centered on the same box, so they
-// line up with the Cadence card-lanes art; on other backgrounds they read as a
-// fan of beams rising to the top center.
+// board background, placed on the same box by lib/backgroundPlacement.ts, so they
+// line up with the Cadence card-lanes art.
 // ---------------------------------------------------------------------------
 
 const FILES = {
@@ -889,17 +889,19 @@ const FILE_LANES: Array<[number, number, number, number, number, number]> = [
   [0.705, 0.72, 0.655, 0.04, 0.016, 0.012],
   [0.88, 0.66, 0.785, 0.05, 0.02, 0.014],
 ];
-const FILE_ART_ASPECT = 2; // cadence_card-lanes.webp is 2560 x 1280
+const FILE_ART = { url: '/src/assets/backgrounds/cadence_card-lanes.webp', width: 2560, height: 1280 };
+const FILE_SPRITE_SCALE = 2; // drawn at 2x so the cards stay crisp on phones
 
 function fileSprite(rgb: Rgb): HTMLCanvasElement {
   const w = 30;
   const h = 38;
   const pad = 8;
   const c = document.createElement('canvas');
-  c.width = w + pad * 2;
-  c.height = h + pad * 2;
+  c.width = (w + pad * 2) * FILE_SPRITE_SCALE;
+  c.height = (h + pad * 2) * FILE_SPRITE_SCALE;
   const ctx = c.getContext('2d');
   if (!ctx) return c;
+  ctx.scale(FILE_SPRITE_SCALE, FILE_SPRITE_SCALE);
   const hi = lighten(rgb, 0.55);
   const fold = 9;
   const x = pad;
@@ -919,7 +921,7 @@ function fileSprite(rgb: Rgb): HTMLCanvasElement {
   };
   // Colored glow, like the art's lit glass cards
   ctx.shadowColor = rgba(rgb, 1);
-  ctx.shadowBlur = 10;
+  ctx.shadowBlur = 10 * FILE_SPRITE_SCALE; // shadows ignore ctx.scale
   outline();
   const g = ctx.createLinearGradient(x, y, x + w, y + h);
   g.addColorStop(0, rgba(hi, 0.55));
@@ -977,9 +979,10 @@ export function createFilesScene(colors: Rgb[], intensity: BoardAnimationIntensi
     sprite: HTMLCanvasElement;
   }> = [];
   const flakes: FileFlake[] = [];
+  let visible: number[] = [];
 
   const spawn = (f: FileFlake, fresh: boolean) => {
-    f.lane = Math.floor(Math.random() * FILE_LANES.length);
+    f.lane = visible[Math.floor(Math.random() * visible.length)];
     f.p = fresh ? Math.random() : rand(-0.08, 0);
     f.speed = rand(0.035, 0.07);
     f.off = rand(-1, 1);
@@ -996,11 +999,10 @@ export function createFilesScene(colors: Rgb[], intensity: BoardAnimationIntensi
     resize(w, h) {
       W = w;
       H = h;
-      // Map art fractions onto the box: background-size cover, centered.
-      const artW = Math.max(W, H * FILE_ART_ASPECT);
-      const artH = artW / FILE_ART_ASPECT;
-      const ox = (W - artW) / 2;
-      const oy = (H - artH) / 2;
+      // Map art fractions onto the box, exactly where the CSS background puts them.
+      const { scale, ox, oy } = placeBackground(FILE_ART.url, FILE_ART.width, FILE_ART.height, W, H);
+      const artW = FILE_ART.width * scale;
+      const artH = FILE_ART.height * scale;
       unit = artW / 960; // art pixels measured on a 960-wide copy
       lanes = FILE_LANES.map(([x0, y0, x1, y1, hw0, hw1], i) => ({
         x0: ox + x0 * artW,
@@ -1012,7 +1014,12 @@ export function createFilesScene(colors: Rgb[], intensity: BoardAnimationIntensi
         // Spread the column colors across the shafts, left to right.
         sprite: sprites[Math.min(sprites.length - 1, Math.floor((i * sprites.length) / FILE_LANES.length))],
       }));
-      while (flakes.length < cfg.count) {
+      // Phones show only some of the shafts: no files in the hidden ones.
+      visible = lanes.flatMap((l, i) => (Math.max(l.x0, l.x1) > 0 && Math.min(l.x0, l.x1) < W ? [i] : []));
+      const count = Math.round((cfg.count * visible.length) / FILE_LANES.length);
+      flakes.length = Math.min(flakes.length, count);
+      for (const f of flakes) if (!visible.includes(f.lane)) spawn(f, true);
+      while (flakes.length < count) {
         const f = {} as FileFlake;
         spawn(f, true);
         flakes.push(f);
@@ -1041,7 +1048,7 @@ export function createFilesScene(colors: Rgb[], intensity: BoardAnimationIntensi
         const y = lane.y0 + (lane.y1 - lane.y0) * p;
         const a = cfg.alpha * smoothstep(0, 0.08, p) * (1 - smoothstep(0.72, 1, p));
         if (a <= 0.01) continue;
-        const s = (f.size * depth * 26 * unit) / 46; // sprite is 46 px tall incl. padding
+        const s = (f.size * depth * 26 * unit) / (46 * FILE_SPRITE_SCALE); // sprite is 46 px tall before scaling
         back.save();
         back.globalAlpha = a;
         back.translate(x, y);

@@ -31,6 +31,11 @@ interface BoardAnimationLayerProps {
 }
 
 const RENDER_SCALE = 0.5; // soft effects: half resolution looks the same and costs a quarter
+
+/** Rising files are small sharp cards: on a phone, half resolution turns them into smudges. */
+function renderScale(effect: string, width: number): number {
+  return effect === 'files' && width < 640 ? Math.min(window.devicePixelRatio || 1, 2) : RENDER_SCALE;
+}
 const FRAME_MS = 1000 / 30; // 30 fps is plenty for slow ambient motion
 
 function makeScene(
@@ -85,8 +90,9 @@ export function BoardAnimationLayer({
         c.style.width = `${rect.width}px`;
         c.style.height = `${rect.height}px`;
       }
-      const w = Math.max(1, Math.round(rect.width * RENDER_SCALE));
-      const h = Math.max(1, Math.round(rect.height * RENDER_SCALE));
+      const res = renderScale(effect, rect.width);
+      const w = Math.max(1, Math.round(rect.width * res));
+      const h = Math.max(1, Math.round(rect.height * res));
       if (w !== W || h !== H) {
         W = w;
         H = h;

@@ -159,6 +159,72 @@
     background-repeat: no-repeat;
   }
 
+  /* Upright phones: a better focus point or a tall copy per picture (lib/backgroundPlacement.ts). */
+  @media (max-width: 639px) and (orientation: portrait) {
+    .board-custom-bg {
+      background-image: var(--board-bg-phone-image, var(--board-bg-image));
+      background-position: var(--board-bg-phone-position, center);
+    }
+  }
+
+  /* Phones, one column at a time: swiping sideways changes the column. */
+  @media (max-width: 639px) {
+    .cadence-phone-swipe {
+      touch-action: pan-y pinch-zoom;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .cadence-slide-from-right {
+        animation: cadence-slide-in 0.2s ease-out;
+        --slide-from: 40px;
+      }
+      .cadence-slide-from-left {
+        animation: cadence-slide-in 0.2s ease-out;
+        --slide-from: -40px;
+      }
+    }
+  }
+  @keyframes cadence-slide-in {
+    from {
+      transform: translateX(var(--slide-from));
+      opacity: 0.3;
+    }
+  }
+
+  /* Phones, over a picture: the column panel has its own opacity (board background
+     settings, 0% by default), so the picture shows between and below the task cards.
+     The header and Add task keep a solid strip to stay readable. */
+  @media (max-width: 639px) {
+    .cadence-board-canvas.cadence-phone-columns.board-custom-bg .cadence-kanban-column {
+      --phone-col: var(--col-surface-base, var(--color-slate-100, #f1f5f9));
+      background: color-mix(in srgb, var(--phone-col) var(--board-phone-column-alpha, 0%), transparent);
+      border-color: color-mix(in srgb, rgb(var(--col-rgb, 148, 163, 184)) var(--board-phone-column-alpha, 0%), transparent);
+      box-shadow: none;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+    html.dark .cadence-board-canvas.cadence-phone-columns.board-custom-bg .cadence-kanban-column {
+      --phone-col: var(--col-surface-base-dark, var(--color-slate-900, #0f172a));
+    }
+    .cadence-phone-columns .cadence-kanban-column::after {
+      display: none;
+    }
+    .cadence-phone-columns .cadence-column-header,
+    .cadence-phone-columns .cadence-column-footer {
+      border: 1px solid rgba(var(--col-rgb, 148, 163, 184), 0.55);
+      border-radius: 0.75rem;
+      background-color: color-mix(in srgb, var(--phone-col) 88%, transparent);
+    }
+    .cadence-phone-columns .cadence-column-header {
+      padding-block: 0.5rem;
+    }
+    .cadence-phone-columns .cadence-column-footer {
+      padding: 0.25rem;
+    }
+    .cadence-phone-columns .cadence-column-list {
+      padding-inline: 0;
+    }
+  }
+
   html:not(.dark) .board-translucent-surfaces .cadence-kanban-column {
     background-color: color-mix(
       in srgb,

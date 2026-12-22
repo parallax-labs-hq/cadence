@@ -1,5 +1,5 @@
 rules_version = '2';
-// Cadence rules build: 2026-12-20-r18 (deploy check marker; comment only, no effect on access)
+// Cadence rules build: 2026-12-22-r19 (deploy check marker; comment only, no effect on access)
 // Template: the admin-email and school-domain placeholders below are filled from .env.local
 // by `npm run rules:build` into build/firestore.rules, which is what gets deployed.
 service cloud.firestore {
@@ -634,6 +634,7 @@ service cloud.firestore {
         && (!('backgroundImageUrl' in data) || isValidBoardBgUrl(data.backgroundImageUrl))
         && (!('surfaceOpacityEnabled' in data) || data.surfaceOpacityEnabled is bool)
         && (!('surfaceOpacity' in data) || (data.surfaceOpacity is number && data.surfaceOpacity >= 0 && data.surfaceOpacity <= 100))
+        && (!('phoneColumnOpacity' in data) || (data.phoneColumnOpacity is number && data.phoneColumnOpacity >= 0 && data.phoneColumnOpacity <= 100))
         && (!('animationEffect' in data) || data.animationEffect in ['none', 'fog', 'rain', 'neon', 'packets', 'files'])
         && (!('animationIntensity' in data) || data.animationIntensity in ['light', 'medium', 'heavy'])
         && (!('animationAutoOff' in data) || data.animationAutoOff is bool)
@@ -1288,7 +1289,7 @@ service cloud.firestore {
       allow create: if canUserCreateBoards()
         && isValidId(boardId)
         && incoming().keys().hasAll(['id', 'ownerId', 'title', 'description', 'status', 'createdAt', 'updatedAt'])
-        && incoming().keys().hasOnly(['id', 'ownerId', 'ownerDisplayName', 'title', 'description', 'status', 'backgroundImageUrl', 'surfaceOpacityEnabled', 'surfaceOpacity', 'animationEffect', 'animationIntensity', 'animationAutoOff', 'animationColor', 'customRoles', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['id', 'ownerId', 'ownerDisplayName', 'title', 'description', 'status', 'backgroundImageUrl', 'surfaceOpacityEnabled', 'surfaceOpacity', 'phoneColumnOpacity', 'animationEffect', 'animationIntensity', 'animationAutoOff', 'animationColor', 'customRoles', 'createdAt', 'updatedAt'])
         && isValidBoard(incoming(), boardId)
         && incoming().ownerId == request.auth.uid
         && incoming().status == 'active'
@@ -1317,7 +1318,7 @@ service cloud.firestore {
           // Board background and animation: Board Managers as well as the owner (r15, r17).
           (
             existing().status == 'active'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['backgroundImageUrl', 'surfaceOpacityEnabled', 'surfaceOpacity', 'animationEffect', 'animationIntensity', 'animationAutoOff', 'animationColor', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['backgroundImageUrl', 'surfaceOpacityEnabled', 'surfaceOpacity', 'phoneColumnOpacity', 'animationEffect', 'animationIntensity', 'animationAutoOff', 'animationColor', 'updatedAt'])
             && isBoardManagerRole(boardId)
           ) ||
           (
@@ -1325,8 +1326,8 @@ service cloud.firestore {
             && existing().ownerId == request.auth.uid
             && (
               (incoming().status == 'archived' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
-              (incoming().status == existing().status && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'backgroundImageUrl', 'surfaceOpacityEnabled', 'surfaceOpacity', 'animationEffect', 'animationIntensity', 'animationAutoOff', 'animationColor', 'updatedAt'])) ||
-              (incoming().status == existing().status && incoming().diff(existing()).affectedKeys().hasOnly(['backgroundImageUrl', 'surfaceOpacityEnabled', 'surfaceOpacity', 'animationEffect', 'animationIntensity', 'animationAutoOff', 'animationColor', 'updatedAt'])) ||
+              (incoming().status == existing().status && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'backgroundImageUrl', 'surfaceOpacityEnabled', 'surfaceOpacity', 'phoneColumnOpacity', 'animationEffect', 'animationIntensity', 'animationAutoOff', 'animationColor', 'updatedAt'])) ||
+              (incoming().status == existing().status && incoming().diff(existing()).affectedKeys().hasOnly(['backgroundImageUrl', 'surfaceOpacityEnabled', 'surfaceOpacity', 'phoneColumnOpacity', 'animationEffect', 'animationIntensity', 'animationAutoOff', 'animationColor', 'updatedAt'])) ||
               (incoming().status == existing().status && incoming().diff(existing()).affectedKeys().hasOnly(['customRoles', 'updatedAt'])) ||
               (incoming().status == existing().status && incoming().diff(existing()).affectedKeys().hasOnly(['ownerDisplayName', 'updatedAt']))
             )
